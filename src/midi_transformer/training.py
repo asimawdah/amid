@@ -116,8 +116,15 @@ def _training_vocabulary(
     return vocab, unseen
 
 
-def validate_training_manifest(path: str | Path) -> dict[str, Any]:
-    """Validate paths and feature dimensions and inventory all labels."""
+def validate_training_manifest(
+    path: str | Path,
+    *,
+    commercial_use: bool = False,
+) -> dict[str, Any]:
+    """Validate features, labels, group splits and declared source rights."""
+    from midi_transformer.corpus import validate_corpus_manifest
+
+    provenance = validate_corpus_manifest(path, commercial_use=commercial_use)
     _, rows = _read_manifest(path)
     feature_dim = None
     labels = {task: set() for task in (*TASKS, "iqa")}
@@ -141,6 +148,7 @@ def validate_training_manifest(path: str | Path) -> dict[str, Any]:
         "feature_dim": feature_dim,
         "independent_groups": len(groups),
         "labels": {task: sorted(values) for task, values in labels.items()},
+        "provenance": provenance,
     }
 
 
@@ -243,6 +251,7 @@ def train_model(
     validation_fraction: float = 0.2,
     seed: int = 42,
     hidden_channels: int = 128,
+    commercial_use: bool = False,
 ) -> dict[str, Any]:
     """Train a temporal maqam/jins/ornament/iqa' model from annotated recordings."""
     try:
@@ -260,7 +269,7 @@ def train_model(
 
     manifest, rows = _read_manifest(manifest_path)
     annotations = [_read_annotation(row["_annotation_path"]) for row in rows]
-    report = validate_training_manifest(manifest)
+    report = validate_training_manifest(manifest, commercial_use=commercial_use)
     if report["independent_groups"] < 2:
         raise ValueError("At least two independent group_id values are needed for validation.")
 
@@ -449,6 +458,7 @@ def train_model(
             "hidden_channels": hidden_channels,
             "labels": vocab,
             "unseen_validation_labels": unseen_validation_labels,
+            "provenance": report["provenance"],
             "pitch_cents_supervised": pitch_cents_supervised,
             "state_dict": best_weights,
             "best_validation_loss": best_validation_loss,
@@ -473,4 +483,5 @@ def train_model(
         "history": history,
         "labels": vocab,
         "unseen_validation_labels": unseen_validation_labels,
+        "provenance": report["provenance"],
     }
