@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "midi-transformer"
+version = "0.2.0"
+description = "AMID: modular audio-to-MIDI transcription with microtonal maqam analysis."
+readme = "README.md"
+requires-python = ">=3.10,<3.12"
+license = { file = "LICENSE" }
+authors = [{ name = "Asim Awdah" }]
+dependencies = [
+    "mido>=1.3.2",
+    "pretty_midi>=0.2.10",
+]
+
+[project.optional-dependencies]
+transcription = ["basic-pitch>=0.4.0"]
+separation = ["demucs>=4.1.0"]
+analysis = ["librosa>=0.10.2", "soundfile>=0.12"]
+drums = ["drumscript>=0.4.0"]
+full = [
+    "basic-pitch>=0.4.0",
+    "demucs>=4.1.0",
+    "librosa>=0.10.2",
+    "soundfile>=0.12",
+    "drumscript>=0.4.0",
+]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+amid = "midi_transformer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
