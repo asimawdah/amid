@@ -12,6 +12,7 @@ def _make_model():
         jins_classes=4,
         ornament_classes=5,
         modulation_classes=2,
+        percussion_classes=6,
         iqa_classes=3,
         hidden_channels=16,
     )
@@ -28,6 +29,9 @@ def test_model_has_all_arabic_music_heads_and_expected_shapes():
     assert output["jins"].shape == (2, 64, 4)
     assert output["ornament"].shape == (2, 64, 5)
     assert output["modulation"].shape == (2, 64, 2)
+    assert output["percussion"].shape == (2, 64, 6)
+    assert output["beat"].shape == (2, 64)
+    assert output["downbeat"].shape == (2, 64)
     assert output["pitch_midi"].shape == (2, 64)
     assert output["iqa"].shape == (2, 3)
 
@@ -42,7 +46,11 @@ def test_iqa_pooling_is_invariant_to_zero_padding():
         with_padding = model(padded, lengths=torch.tensor([41]))
 
     torch.testing.assert_close(original["iqa"], with_padding["iqa"], rtol=1e-5, atol=1e-6)
-    for task in ("maqam", "jins", "ornament", "modulation"):
+    for task in ("maqam", "jins", "ornament", "modulation", "percussion"):
+        torch.testing.assert_close(
+            original[task], with_padding[task][:, :41], rtol=1e-5, atol=1e-6
+        )
+    for task in ("beat", "downbeat"):
         torch.testing.assert_close(
             original[task], with_padding[task][:, :41], rtol=1e-5, atol=1e-6
         )
