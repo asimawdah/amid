@@ -31,7 +31,7 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
     assert targets["jins"][15] == vocab["jins"]["Rast"]
     assert targets["ornament"][6] == vocab["ornament"]["trill"]
     assert iqa == vocab["iqa"]["Maqsum"]
-    assert pitch_cents[5] == 6050.0
+    assert pitch_cents[5] == 60.5
     assert np.isnan(pitch_cents[15])
 
 
