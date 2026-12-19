@@ -5,6 +5,7 @@
 AMID now contains a trainable temporal multi-task neural architecture and a reproducible training pipeline. The model predicts:
 - frame-wise maqam;
 - frame-wise jins;
+- frame-wise maqam/jins transition classes (for example Bayati → Rast);
 - frame-wise ornament classes;
 - frame-wise continuous lead-melody pitch in absolute MIDI cents;
 - recording-level iqa' class.
@@ -28,7 +29,7 @@ Feature matrix shape is [frames, 183]. Sample rate and hop length are stored in 
 
 - **Maqam:** annotate the actual active maqam through time, not merely the song title or first phrase.
 - **Jins:** mark the active jins with start/end timestamps. Where possible, record register, melodic role and the tradition-specific name.
-- **Modulation:** annotate the boundary, source and target maqam/jins, and confidence. A modulation is a transition sequence, not simply a change in pitch histogram.
+- **Modulation:** annotate a time interval with `from_maqam` and `to_maqam`, or `from_jins` and `to_jins`. Example: `{"start": 10.4, "end": 12.0, "from_maqam": "Bayati", "to_maqam": "Rast"}`. A modulation is a transition sequence, not simply a change in pitch histogram.
 - **Ornament:** time-local labels such as trill, vibrato, glissando, grace note, mordent, melisma or portamento. Agree on a written taxonomy first.
 - **Iqa':** record the cycle class and, where possible, beat/subdivision grid, downbeat, meter and tempo.
 - **Quarter-tone intonation:** add a monophonic lead contour as timestamped absolute MIDI cents (MIDI note number multiplied by 100, plus the measured cent offset). At least two points are required; only the interval between supplied points is supervised. Do not assume all half-flats are exactly 50 cents or that every region uses the same tuning system.
@@ -46,7 +47,15 @@ Example annotation:
     {"start": 0.0, "end": 10.4, "maqam": "Bayati", "jins": "Bayati"},
     {"start": 10.4, "end": 18.0, "maqam": "Rast", "jins": "Rast"}
   ],
-  "ornaments": [{"start": 2.1, "end": 2.6, "type": "trill"}]
+  "ornaments": [{"start": 2.1, "end": 2.6, "type": "trill"}],
+  "modulations": [
+    {"start": 10.4, "end": 12.0, "from_maqam": "Bayati", "to_maqam": "Rast"}
+  ],
+  "pitch_contour": [
+    {"time": 0.0, "midi_cents": 6000.0},
+    {"time": 0.5, "midi_cents": 6050.0},
+    {"time": 1.0, "midi_cents": 6100.0}
+  ]
 }
 ~~~
 
@@ -55,7 +64,7 @@ The CSV manifest requires recording_id, feature_path and annotation_path. Add gr
 ## Evaluation before a production claim
 
 Do not describe an untrained architecture or a training loss as a professional Arabic model. Before calling a checkpoint production-ready, report:
-- macro-F1, per-class precision/recall and confusion matrices for maqam, jins, ornament and iqa';
+- macro-F1, per-class precision/recall and confusion matrices for maqam, jins, modulation, ornament and iqa';
 - modulation-boundary F1 at a declared timestamp tolerance;
 - onset/offset error and pitch deviation in cents for transcription; report lead-contour MAE separately;
 - performer/session-disjoint and tradition-disjoint held-out test results;
