@@ -74,182 +74,28 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
 
     percussion_events = annotation.get("percussion_events", [])
     for event in percussion_events:
-        label = event.get("type") or event.get("stroke")
-        if label:
-            labels["percussion"].add(str(label).strip().lower())
-    if annotation.get("percussion_annotations_complete") is True:
-        labels["percussion"].add(PERCUSSION_SILENCE)
-
-    modulation_events = list(annotation.get("modulations", []))
-    for segment in annotation.get("segments", []):
-        modulation_events.extend(segment.get("modulations", []))
-    for event in modulation_events:
-        label = _modulation_label(event)
-        if label:
-            labels["modulation"].add(label)
-    return labels
-
-
-def _training_vocabulary(
-    annotations: list[dict[str, Any]],
-    train_indices: list[int],
-    validation_indices: list[int],
-) -> tuple[dict[str, dict[str, int]], dict[str, list[str]]]:
-    """Build output classes from training recordings only.
-
-    Validation-only labels are reported but excluded from the model vocabulary,
-    preventing held-out class information from leaking into learned heads.
-    """
-    collected = {task: set() for task in (*TASKS, "iqa")}
-    for index in train_indices:
-        for task, values in _collect_labels(annotations[index]).items():
-            collected[task].update(values)
-    if len(collected["maqam"]) < 2:
-        raise ValueError(
-            "The training split needs at least two distinct maqam labels. "
-            "Add more independent performances or adjust validation_fraction/seed."
-        )
-    vocab = {
-        task: {label: number for number, label in enumerate(sorted(values))}
-        for task, values in collected.items()
-    }
-
-    validation_labels = {task: set() for task in (*TASKS, "iqa")}
-    for index in validation_indices:
-        for task, values in _collect_labels(annotations[index]).items():
-            validation_labels[task].update(values)
-    unseen = {
-        task: sorted(values - set(vocab[task]))
-        for task, values in validation_labels.items()
-        if values - set(vocab[task])
-    }
-    return vocab, unseen
-
-
-def validate_training_manifest(
-    path: str | Path,
-    *,
-    commercial_use: bool = False,
-) -> dict[str, Any]:
-    """Validate features, labels, group splits and declared source rights."""
-    from midi_transformer.corpus import validate_corpus_manifest
-
-    provenance = validate_corpus_manifest(path, commercial_use=commercial_use)
-    _, rows = _read_manifest(path)
-    feature_dim = None
-    labels = {task: set() for task in (*TASKS, "iqa")}
-    groups = set()
-    for number, row in enumerate(rows, start=2):
-        features = np.load(row["_feature_path"], mmap_mode="r")
-        if features.ndim != 2 or not features.shape[0] or not features.shape[1]:
-            raise ValueError(f"Row {number}: features must be [frames, feature_dim].")
-        if feature_dim is None:
-            feature_dim = int(features.shape[1])
-        elif feature_dim != int(features.shape[1]):
-            raise ValueError("Feature dimensions differ across recordings.")
-        annotation = _read_annotation(row["_annotation_path"])
-        for task, values in _collect_labels(annotation).items():
-            labels[task].update(values)
-        groups.add(
-            row.get("group_id") or row.get("recording_id") or Path(row["_feature_path"]).stem
-        )
-    return {
-        "recordings": len(rows),
-        "feature_dim": feature_dim,
-        "independent_groups": len(groups),
-        "labels": {task: sorted(values) for task, values in labels.items()},
-        "provenance": provenance,
-    }
-
-
-def _make_targets(
-    annotation: dict[str, Any],
-    frames: int,
-    frame_rate: float,
-    vocab: dict[str, dict[str, int]],
-):
-    targets = {
-        task: np.full(frames, IGNORE_INDEX, dtype=np.int64)
-        for task in TASKS
-    }
-    segments = annotation.get("segments", [])
-    # A recording-level label may supervise the whole clip only when no
-    # timestamped segments are supplied. With segments, gaps stay unlabeled.
-    if not segments:
-        for task in ("maqam", "jins"):
-            label = annotation.get(task)
-            if label and str(label) in vocab[task]:
-                targets[task][:] = vocab[task][str(label)]
-
-    for segment in segments:
-        start = max(0, int(float(segment.get("start", 0.0)) * frame_rate))
-        end = min(frames, int(float(segment.get("end", 0.0)) * frame_rate))
-        if end <= start:
+        label = str(event.get("type") or event.get("stroke") or "").strip().lower()
+        if not label or label not in vocab["percussion"]:
             continue
-        for task in ("maqam", "jins"):
-            label = segment.get(task)
-            if label and str(label) in vocab[task]:
-                targets[task][start:end] = vocab[task][str(label)]
-        for label in segment.get("ornaments", []):
-            if str(label) in vocab["ornament"]:
-                targets["ornament"][start:end] = vocab["ornament"][str(label)]
-
-    for event in annotation.get("ornaments", []):
-        label = str(event.get("type", ""))
-        if label not in vocab["ornament"]:
-            continue
-        start = max(0, int(float(event.get("start", 0.0)) * frame_rate))
-        end = min(frames, int(float(event.get("end", 0.0)) * frame_rate))
-        if end > start:
-            targets["ornament"][start:end] = vocab["ornament"][label]
-
-    modulation_events = list(annotation.get("modulations", []))
-    for segment in segments:
-        modulation_events.extend(segment.get("modulations", []))
-    for event in modulation_events:
-        label = _modulation_label(event)
-        if not label or label not in vocab["modulation"]:
-            continue
-        start_time = float(event.get("start", event.get("time", 0.0)))
-        end_time = float(event.get("end", start_time + 1.0 / frame_rate))
+        event_start = event.get("time", event.get("start"))
+        if event_start is None:
+            raise ValueError("Each percussion event needs a time or start field.")
+        start_time = float(event_start)
+        end_value = event.get("end")
+        if end_value is None:
+            duration = float(event.get("duration", 1.0 / frame_rate))
+            end_time = start_time + max(duration, 1.0 / frame_rate)
+        else:
+            end_time = float(end_value)
+        if (
+            not np.isfinite(start_time)
+            or not np.isfinite(end_time)
+            or start_time < 0
+            or end_time <= start_time
+        ):
+            raise ValueError("Percussion event times must be finite, non-negative and end after start.")
         start = max(0, int(start_time * frame_rate))
-        end = min(frames, max(start + 1, int(end_time * frame_rate)))
-        if start < frames and end > start:
-            targets["modulation"][start:end] = vocab["modulation"][label]
-
-    # Percussion labels are time-local stroke classes. Only claim silence in
-    # frames when a specialist marked the percussion annotation as complete.
-    percussion_events = annotation.get("percussion_events", [])
-    if (
-        annotation.get("percussion_annotations_complete") is True
-        and PERCUSSION_SILENCE in vocab["percussion"]
-    ):
-        targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
-    # Positive stroke events can be used without a complete annotation. Other
-    # frames remain IGNORE_INDEX unless the full percussion layer was reviewed.
-    for event in percussion_events:
-            label = str(event.get("type") or event.get("stroke") or "").strip().lower()
-            if not label or label not in vocab["percussion"]:
-                continue
-            event_start = event.get("time", event.get("start"))
-            if event_start is None:
-                raise ValueError("Each percussion event needs a time or start field.")
-            start_time = float(event_start)
-            end_value = event.get("end")
-            if end_value is None:
-                duration = float(event.get("duration", 1.0 / frame_rate))
-                end_time = start_time + max(duration, 1.0 / frame_rate)
-            else:
-                end_time = float(end_value)
-            if (
-                not np.isfinite(start_time)
-                or not np.isfinite(end_time)
-                or start_time < 0
-                or end_time <= start_time
-            ):
-                raise ValueError("Percussion event times must be finite, non-negative and end after start.")
-            start = max(0, int(start_time * frame_rate))
-            end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
+        end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
         if start < frames and end > start:
             targets["percussion"][start:end] = vocab["percussion"][label]
 
