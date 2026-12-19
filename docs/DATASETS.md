@@ -16,6 +16,7 @@ AMID keeps audio, derived pitch features, musicological reference data and label
 | [OTMM Makam Recognition Dataset](https://github.com/MTG/otmm_makam_recognition_dataset) | 1,000 Ottoman-Turkish recordings (50 in each of 20 makams), with annotations and predominant-melody pitch tracks. | Due to copyright, original audio is not distributed; Ottoman-Turkish makam labels must not be merged with Arabic maqam labels without expert mapping. | CC BY-NC-SA 4.0; suitable only for non-commercial cross-tradition research under its license. |
 | [MaqamNet](https://github.com/josephbakarji/maqamnet) | Research code and derived pitch features from Arabic oud taqasim, ORD-CC32 and Maqam-478. | Research baseline and derived features, not a general downloadable source-audio corpus. | Repository code is MIT; source data keep their original licenses. |
 | [AMICOR](https://github.com/FadiGhawanmeh/AMICOR) | About 7,000 parallel symbolic musical sentences across eight maqam-based sub-datasets; text and MATLAB representations preserve scale-degree sequences and durations. | Symbolic data, not a raw audio collection or note-aligned polyphonic recordings. Example audio is separate. | The repository README contains no LICENSE file; ask the authors for reuse permission before redistribution or training. |
+| [AMICOR](https://github.com/FadiGhawanmeh/AMICOR) | About 7,000 parallel symbolic musical sentences across eight maqam-based sub-datasets; text and MATLAB representations preserve scale-degree sequences and durations. | Symbolic data, not a raw-audio collection or note-aligned polyphonic recordings; audio/video examples are separate. | The repository has no LICENSE file; obtain author permission before redistribution or training. |
 | [Maqam World](https://www.maqamworld.com/) | Educational iqa' and jins taxonomy, descriptions and remote examples. | No blanket license for copying third-party audio or notation. | Link to original pages; do not mirror media without permission. |
 
 Run amid datasets to display this catalog in the terminal. Run amid theory export to download the bilingual DiArMaqAr reference metadata (maqamat, ajnas, tuning systems, note names and sources) into a local JSON file. Use --include-realizations --max-contexts 8 for an initial sample of tuning/start-note realizations, or --all-contexts to request every context. The export is not a recording corpus; check source terms before reusing it.
@@ -39,7 +40,7 @@ AMID does not redistribute third-party recordings. Create features from audio yo
 amid features recording.wav --output data/features/recording.npy
 ~~~
 
-The command writes a feature matrix and a JSON template. Fill the annotation and rights fields with reviewed information, then make a CSV manifest. The required manifest columns are shown below. Run `amid validate-corpus --manifest manifest.csv` before training. Add `--commercial-use` to validation and training only when every source allows that use.
+The command writes a feature matrix and a JSON template. Fill the annotation and rights fields with reviewed information, then make a CSV manifest. The required manifest columns are shown below. Valid rights_status values are `verified_open_license`, `permission_granted`, `public_domain` and `research_only`; commercial_use is `allowed` or `not_allowed`. Run `amid validate-corpus --manifest manifest.csv` before training. Add `--commercial-use` to validation and training only when every source allows that use.
 
 ~~~
 recording_id,group_id,feature_path,annotation_path,source_url,source_doi,license,rights_status,rights_evidence,commercial_use,attribution
@@ -80,7 +81,7 @@ Example annotation:
 }
 ~~~
 
-Times are seconds. Add measured tonic/tuning in cents or frequency, instrument, regional tradition, performer/session, beat times, downbeats, modulation target and confidence when known. Keep unknown labels empty rather than inventing them. The group_id groups the same session/performer/source for leakage-aware train/validation splitting.
+Times are seconds. The manifest's group_id is required and keeps excerpts from the same performer/session/source together. AMID checks required rights fields and duplicate recording/asset paths, but it cannot independently verify legal ownership or whether a license permits model training. Add measured tonic/tuning in cents or frequency, instrument, regional tradition, performer/session, beat times, downbeats, modulation target and confidence when known. Keep unknown labels empty rather than inventing them. The group_id groups the same session/performer/source for leakage-aware train/validation splitting.
 
 ## Rights policy
 
