@@ -57,3 +57,14 @@ def test_manifest_rejects_missing_source_identity(tmp_path):
 
     with pytest.raises(ValueError, match="source_url or source_doi"):
         validate_corpus_manifest(manifest)
+
+
+
+def test_manifest_rejects_duplicate_recording_ids_and_assets(tmp_path):
+    manifest = _write_manifest(tmp_path)
+    original = manifest.read_text(encoding="utf-8")
+    header, row = original.splitlines()
+    manifest.write_text("\n".join([header, row, row]) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Duplicate recording_id"):
+        validate_corpus_manifest(manifest)
