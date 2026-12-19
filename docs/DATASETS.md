@@ -72,6 +72,14 @@ Example annotation:
     {"time": 0.5, "midi_cents": 6050.0},
     {"time": 1.0, "midi_cents": 6100.0}
   ],
+  "rhythm_annotations_complete": true,
+  "beat_times": [0.0, 0.5, 1.0, 1.5],
+  "downbeat_times": [0.0, 1.0],
+  "percussion_annotations_complete": true,
+  "percussion_events": [
+    {"time": 0.0, "type": "dum", "duration": 0.08},
+    {"time": 0.5, "type": "tak", "duration": 0.06}
+  ],
   "provenance": {
     "audio_source": "source and recording identifier",
     "rights_status": "permission confirmed",
@@ -81,7 +89,7 @@ Example annotation:
 }
 ~~~
 
-Times are seconds. The manifest's group_id is required and keeps excerpts from the same performer/session/source together. AMID checks required rights fields and duplicate recording/asset paths, but it cannot independently verify legal ownership or whether a license permits model training. Add measured tonic/tuning in cents or frequency, instrument, regional tradition, performer/session, beat times, downbeats, modulation target and confidence when known. Keep unknown labels empty rather than inventing them. The group_id groups the same session/performer/source for leakage-aware train/validation splitting.
+Beat/downbeat arrays are seconds. Set `rhythm_annotations_complete` only when both timing arrays cover the whole recording. Set `percussion_annotations_complete` only after checking all silent gaps; partial percussion events are treated as positive-only evidence, never as proof of silence. Times are seconds. The manifest's group_id is required and keeps excerpts from the same performer/session/source together. AMID checks required rights fields and duplicate recording/asset paths, but it cannot independently verify legal ownership or whether a license permits model training. Add measured tonic/tuning in cents or frequency, instrument, regional tradition, performer/session, beat times, downbeats, modulation target and confidence when known. Keep unknown labels empty rather than inventing them. The group_id groups the same session/performer/source for leakage-aware train/validation splitting.
 
 ## Rights policy
 
