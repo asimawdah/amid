@@ -204,6 +204,29 @@ def _run_separate(args) -> int:
     return 0
 
 
+def _run_theory_export(args) -> int:
+    try:
+        from midi_transformer.theory import fetch_reference_catalog, write_reference_catalog
+        catalog = fetch_reference_catalog(
+            timeout=args.timeout,
+            include_sources=not args.no_sources,
+        )
+        output = write_reference_catalog(catalog, args.output)
+        print(f"DiArMaqAr catalogue: {output}")
+        print(f"Complete: {catalog['complete']}")
+        for name, payload in catalog["data"].items():
+            count = payload.get("count") if isinstance(payload, dict) else None
+            print(f"  {name}: {count if count is not None else 'retrieved'}")
+        if catalog["errors"]:
+            for name, error in catalog["errors"].items():
+                print(f"  warning {name}: {error}", file=sys.stderr)
+        print("License: CC BY-NC-SA 4.0; do not use for unrestricted commercial training.")
+    except (ImportError, RuntimeError, ValueError, OSError) as exc:
+        print(f"amid: error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _run_maqamat(_args) -> int:
     print("Available maqam and scale templates:")
     for key, profile in sorted(SCALES.items()):
@@ -256,6 +279,14 @@ def build_parser() -> argparse.ArgumentParser:
     datasets = subparsers.add_parser("datasets", help="List known Arabic music datasets and their licenses.")
     datasets.set_defaults(handler=_run_datasets)
 
+    theory = subparsers.add_parser("theory", help="Sync musicological Arabic maqam reference data.")
+    theory_commands = theory.add_subparsers(dest="theory_command", required=True)
+    theory_export = theory_commands.add_parser("export", help="Export bilingual DiArMaqAr maqam/jins/tuning/source catalogues.")
+    theory_export.add_argument("--output", default="data/reference/diarmaqar.json")
+    theory_export.add_argument("--timeout", type=float, default=30.0)
+    theory_export.add_argument("--no-sources", action="store_true")
+    theory_export.set_defaults(handler=_run_theory_export)
+
     separate = subparsers.add_parser("separate", help="Separate a recording into audio stems.")
     separate.add_argument("input", help="Input audio file.")
     separate.add_argument("--output-dir", default="stems")
@@ -273,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     commands = {
         "convert", "analyze", "analyze-audio", "features", "train",
-        "datasets", "separate", "maqamat",
+        "datasets", "theory", "separate", "maqamat",
     }
     if arguments and arguments[0] not in commands and arguments[0] not in {"-h", "--help", "--version"}:
         arguments.insert(0, "convert")
