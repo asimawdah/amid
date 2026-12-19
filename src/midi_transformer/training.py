@@ -236,18 +236,8 @@ def train_model(
         if not np.isfinite(array).all():
             raise ValueError(f"Non-finite audio features in recording {index}.")
 
-    collected = {task: set() for task in (*TASKS, "iqa")}
-    for annotation in annotations:
-        for task, values in _collect_labels(annotation).items():
-            collected[task].update(values)
-    if len(collected["maqam"]) < 2:
-        raise ValueError("Training requires at least two distinct maqam labels.")
-    vocab = {
-        task: {label: number for number, label in enumerate(sorted(values))}
-        for task, values in collected.items()
-    }
-
-    # Split at performance/session level, never by randomly sliced audio windows.
+    # Split by source/performance group before building any label vocabulary.
+    # Validation labels must never leak into the model's output classes.
     group_ids = [
         row.get("group_id") or row.get("recording_id") or Path(row["_feature_path"]).stem
         for row in rows
@@ -261,6 +251,30 @@ def train_model(
     val_ids = [i for i, group in enumerate(group_ids) if group in validation_groups]
     if not train_ids or not val_ids:
         raise ValueError("Could not create non-empty group-disjoint train and validation sets.")
+
+    collected = {task: set() for task in (*TASKS, "iqa")}
+    for index in train_ids:
+        for task, values in _collect_labels(annotations[index]).items():
+            collected[task].update(values)
+    if len(collected["maqam"]) < 2:
+        raise ValueError(
+            "The training split needs at least two distinct maqam labels. "
+            "Add more independent performances or adjust validation_fraction/seed."
+        )
+    vocab = {
+        task: {label: number for number, label in enumerate(sorted(values))}
+        for task, values in collected.items()
+    }
+
+    validation_labels = {task: set() for task in (*TASKS, "iqa")}
+    for index in val_ids:
+        for task, values in _collect_labels(annotations[index]).items():
+            validation_labels[task].update(values)
+    unseen_validation_labels = {
+        task: sorted(values - set(vocab[task]))
+        for task, values in validation_labels.items()
+        if values - set(vocab[task])
+    }
 
     feature_configs = {
         (
@@ -414,10 +428,11 @@ def train_model(
     destination.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
-            "architecture": "amid-arabic-sequence-v3",
+            "architecture": "amid-arabic-sequence-v4",
             "feature_dim": feature_dim,
             "hidden_channels": hidden_channels,
             "labels": vocab,
+            "unseen_validation_labels": unseen_validation_labels,
             "pitch_cents_supervised": pitch_cents_supervised,
             "state_dict": best_weights,
             "best_validation_loss": best_validation_loss,
@@ -441,4 +456,5 @@ def train_model(
         "best_validation_loss": round(best_validation_loss, 5),
         "history": history,
         "labels": vocab,
+        "unseen_validation_labels": unseen_validation_labels,
     }
