@@ -58,6 +58,9 @@ def validate_corpus_manifest(
         raise ValueError("Corpus manifest contains no recordings.")
 
     groups: set[str] = set()
+    recording_ids: set[str] = set()
+    feature_paths: set[Path] = set()
+    annotation_paths: set[Path] = set()
     rights_counts: dict[str, int] = {}
     license_counts: dict[str, int] = {}
     sources_without_url = 0
@@ -80,6 +83,10 @@ def validate_corpus_manifest(
         rights_evidence = required("rights_evidence")
         commercial = required("commercial_use").lower()
         attribution = required("attribution")
+
+        if recording_id in recording_ids:
+            raise ValueError(f"Duplicate recording_id '{recording_id}' at row {row_number}.")
+        recording_ids.add(recording_id)
 
         if rights_status not in RIGHTS_STATUSES:
             raise ValueError(
@@ -118,6 +125,13 @@ def validate_corpus_manifest(
                 raise FileNotFoundError(
                     f"Corpus manifest row {row_number}: {field} does not exist: {path}"
                 )
+            seen = feature_paths if field == "feature_path" else annotation_paths
+            if path in seen:
+                raise ValueError(
+                    f"Duplicate {field} '{relative}' at row {row_number}; "
+                    "each recording needs its own feature and annotation file."
+                )
+            seen.add(path)
 
         groups.add(group_id)
         rights_counts[rights_status] = rights_counts.get(rights_status, 0) + 1
