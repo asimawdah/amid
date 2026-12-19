@@ -20,7 +20,10 @@ The current checkpoint format is v4. The training split is created by performer/
 python -m pip install -e ".[analysis,arabic-ml,dev]"
 amid features audio/song.wav --output data/features/song.npy
 amid datasets
+amid validate-corpus --manifest data/manifest.csv
 amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
+# Require every source to allow commercial model training:
+amid train --manifest data/manifest.csv --output models/arabic-commercial.pt --commercial-use
 ~~~
 
 Feature matrix shape is [frames, 183]. Sample rate and hop length are stored in the annotation template.
@@ -59,7 +62,7 @@ Example annotation:
 }
 ~~~
 
-The CSV manifest requires recording_id, feature_path and annotation_path. Add group_id to keep excerpts from the same performer/session/source in one split. AMID splits by group, not randomly by excerpt, to reduce train/validation leakage. The label vocabulary is built from training groups only. Validation-only labels are recorded in checkpoint metadata and ignored for score calculations rather than leaking into untrained output classes.
+The CSV manifest requires recording_id, group_id, feature_path, annotation_path, source_url or source_doi, license, rights_status, rights_evidence, commercial_use and attribution. The accepted rights_status values are `verified_open_license`, `permission_granted`, `public_domain` and `research_only`; commercial_use must be `allowed` or `not_allowed`. Add source citations and evidence locations for every row. AMID splits by group, not randomly by excerpt, to reduce train/validation leakage. The label vocabulary is built from training groups only. Validation-only labels are recorded in checkpoint metadata and ignored for score calculations rather than leaking into untrained output classes. The validator does not independently verify the authenticity or legal sufficiency of a license or permission document.
 
 ## Evaluation before a production claim
 
