@@ -43,7 +43,9 @@ def _float_scalar(value: Any) -> float:
         return float(array[0]) if array.size else 0.0
 
 
-def rank_iqa_templates(onset_envelope, frame_times, tempo_bpm: float, *, top_n: int = 5):
+def rank_iqa_templates(
+    onset_envelope, frame_times, tempo_bpm: float, *, beat_times=None, top_n: int = 5
+):
     """Rank cyclic onset patterns by normalized correlation with the beat grid."""
     import numpy as np
 
@@ -56,7 +58,9 @@ def rank_iqa_templates(onset_envelope, frame_times, tempo_bpm: float, *, top_n: 
     scale = max(float(np.percentile(signal, 95)), 1e-8)
     signal = np.clip(signal / scale, 0.0, 1.5)
     beat_period = 60.0 / tempo_bpm
-    duration = float(times[-1] - times[0])
+    beat_grid = np.asarray(beat_times, dtype=np.float64) if beat_times is not None else np.asarray([])
+    cycle_origin = float(beat_grid[0]) if beat_grid.size else float(times[0])
+    duration = float(times[-1] - cycle_origin)
     ranked = []
 
     for name, (beats, weights) in IQA_TEMPLATES.items():
@@ -71,7 +75,7 @@ def rank_iqa_templates(onset_envelope, frame_times, tempo_bpm: float, *, top_n: 
             observed = []
             expected = []
             for cycle in range(cycles):
-                origin = float(times[0]) + cycle * cycle_seconds + phase
+                origin = cycle_origin + cycle * cycle_seconds + phase
                 for index, weight in enumerate(template):
                     instant = origin + index * beat_period / 2.0
                     observed.append(float(np.interp(instant, times, signal)))
@@ -87,7 +91,10 @@ def rank_iqa_templates(onset_envelope, frame_times, tempo_bpm: float, *, top_n: 
         ranked.append(
             RhythmCandidate(
                 name=name.replace("_", " ").title(),
-                meter=f"{beats}/4" if beats in (2, 4, 8) else f"{beats}/8",
+                meter=(
+                    "10/8" if name == "samai_thaqil"
+                    else ("8/4" if name == "wahda_kabira" else f"{beats}/4")
+                ),
                 beats_per_cycle=beats,
                 score=round(best, 4),
             )
@@ -188,7 +195,7 @@ def analyze_audio_file(audio_path: str | Path, *, sample_rate: int = 22050) -> d
         np.arange(len(onset)), sr=sr, hop_length=hop_length
     )
     bpm = _float_scalar(tempo)
-    candidates = rank_iqa_templates(onset, frame_times, bpm)
+    candidates = rank_iqa_templates(onset, frame_times, bpm, beat_times=beat_times)
     meters: dict[str, float] = {}
     for candidate in candidates:
         meters[candidate.meter] = max(meters.get(candidate.meter, 0.0), candidate.score)
