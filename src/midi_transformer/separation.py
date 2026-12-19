@@ -45,8 +45,8 @@ def separate_audio(
     destination.mkdir(parents=True, exist_ok=True)
     command = [
         sys.executable, "-m", "demucs.separate",
-        "--name", model,
-        "--out", str(destination),
+        "-n", model,
+        "-o", str(destination),
         str(source),
     ]
     if device:
