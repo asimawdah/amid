@@ -111,7 +111,7 @@ The included temporal neural model has separate heads for:
 - explicit, timestamped maqam/jins transition classes;
 - frame-wise ornaments;
 - continuous lead-melody pitch contour in MIDI cents;
-- clip-level iqa'.
+- clip-level iqa'. The current training checkpoint is v4; labels are built from training performers/sessions only, and validation-only labels are reported without leaking into the model.
 
 Extract features from an audio file for which you have training rights:
 
@@ -139,7 +139,7 @@ amid theory export --include-realizations --max-contexts 8
 amid theory export --include-realizations --all-contexts
 ~~~
 
-The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package.
+The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package. Check the checkpoint's provenance and reuse scope before distributing or deploying it.
 
 See docs/ARABIC_MODEL.md for architecture, annotation schema and evaluation criteria. See docs/DATASETS.md for data resources and licenses. Use `amid theory export` to sync bilingual maqam/jins/tuning/reference metadata from DiArMaqAr. This export is theoretical reference data, not audio training data. Check the archive's current terms before redistribution or any commercial use; AMID does not assume a license not declared by the source.
 
@@ -180,7 +180,7 @@ amid --version
 - Basic Pitch is a general-purpose transcription model, not an Arabic-instrument model. Demucs separation helps but cannot perfectly isolate instruments.
 - The automatic iqa' analysis is a tempo/onset-template baseline; similar cycles and syncopation can confuse it.
 - Arabic drum labels are approximate and not learned from a specialist percussion corpus.
-- The temporal Arabic network is an architecture and training pipeline, not a pretrained or validated universal model.
+- The temporal Arabic network is an architecture and training pipeline, not a pretrained or validated universal model. It now refuses to train from manifests that omit explicit source/license/right fields.
 - Existing open Arabic maqam corpora largely provide recording-level labels or derived pitch features. Timestamped jins, modulation, ornaments and microtonal performance ground truth still require a curated expert-annotated corpus.
 - Data access and reuse rights differ by dataset and source recording. Non-commercial source data must not silently be turned into an unrestricted commercial model.
 
