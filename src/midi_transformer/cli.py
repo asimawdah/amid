@@ -184,14 +184,27 @@ def _run_train(args) -> int:
             batch_size=args.batch_size,
             learning_rate=args.learning_rate,
             validation_fraction=args.validation_fraction,
+            test_fraction=args.test_fraction,
             seed=args.seed,
             commercial_use=args.commercial_use,
         )
         print(f"Saved model: {result['model_path']}")
         print(f"Device: {result['device']}")
         print(f"Best validation loss: {result['best_validation_loss']}")
+        print(f"Held-out test recordings: {result['test_recordings']}")
+        if result["test_metrics"] is not None:
+            print(f"Held-out test loss: {result['test_loss']}")
+            print(json.dumps(result["test_metrics"], ensure_ascii=False, indent=2))
+        else:
+            print("No usable labels were available in the untouched test split.", file=sys.stderr)
         print(f"Model reuse scope: {result['provenance']['model_reuse_scope']}")
         print(json.dumps(result["history"][-1], ensure_ascii=False, indent=2))
+        if result["unseen_test_labels"]:
+            print(
+                "Unseen test-only labels (excluded from model vocabulary): "
+                + json.dumps(result["unseen_test_labels"], ensure_ascii=False),
+                file=sys.stderr,
+            )
         if result["unseen_validation_labels"]:
             print(
                 "Unseen validation-only labels (excluded from model vocabulary): "
@@ -313,6 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--batch-size", type=int, default=4)
     train.add_argument("--learning-rate", type=float, default=1e-3)
     train.add_argument("--validation-fraction", type=float, default=0.2)
+    train.add_argument("--test-fraction", type=float, default=0.15)
     train.add_argument("--seed", type=int, default=42)
     train.add_argument(
         "--commercial-use", action="store_true",
