@@ -179,6 +179,13 @@ def _make_targets(
         for point in contour
         if "time" in point and "midi_cents" in point
     )
+    if any(not np.isfinite(time) or not np.isfinite(pitch) for time, pitch in points):
+        raise ValueError("pitch_contour times and midi_cents must be finite numbers.")
+    if any(
+        points[index][0] >= points[index + 1][0]
+        for index in range(len(points) - 1)
+    ):
+        raise ValueError("pitch_contour timestamps must be strictly increasing and unique.")
     if len(points) >= 2:
         point_times = np.asarray([point[0] for point in points], dtype=np.float64)
         point_values = np.asarray([point[1] for point in points], dtype=np.float32)
@@ -255,11 +262,21 @@ def train_model(
     if not train_ids or not val_ids:
         raise ValueError("Could not create non-empty group-disjoint train and validation sets.")
 
-    sample_rate, hop_length = 22050, 512
-    for annotation in annotations:
-        sample_rate = int(annotation.get("sample_rate", sample_rate))
-        hop_length = int(annotation.get("hop_length", hop_length))
-        break
+    feature_configs = {
+        (
+            int(annotation.get("sample_rate", 22050)),
+            int(annotation.get("hop_length", 512)),
+        )
+        for annotation in annotations
+    }
+    if len(feature_configs) != 1:
+        raise ValueError(
+            "All annotation files must use the same sample_rate and hop_length. "
+            "Re-extract features or correct the annotation metadata."
+        )
+    sample_rate, hop_length = next(iter(feature_configs))
+    if sample_rate <= 0 or hop_length <= 0:
+        raise ValueError("sample_rate and hop_length must be positive.")
     frame_rate = sample_rate / hop_length
     prepared = [
         _make_targets(annotation, len(array), frame_rate, vocab)
@@ -269,6 +286,11 @@ def train_model(
 
     from midi_transformer.arabic_model import ArabicSequenceModel
 
+    np.random.seed(seed)
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = ArabicSequenceModel(
         feature_dim,
