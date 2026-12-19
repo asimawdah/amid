@@ -1,0 +1,68 @@
+# AMID Arabic temporal model
+
+## What is implemented
+
+AMID now contains a trainable temporal multi-task neural architecture and a reproducible training pipeline. The model predicts:
+- frame-wise maqam;
+- frame-wise jins;
+- frame-wise ornament classes;
+- recording-level iqa' class.
+
+The encoder is a temporal residual convolution network. Input features are a 36-bin-per-octave CQT over five octaves (180 tonal bins, approximately 20-cent spacing) plus onset strength, RMS energy and spectral centroid, for 183 float features per frame.
+
+The repository contains model architecture and training code, **not pretrained weights**. Installing AMID does not train it. A checkpoint exists only after running training on a real, permission-cleared, human-annotated corpus. A song-level maqam label cannot teach where a modulation occurs, and an iqa' label cannot teach percussive stroke timing.
+
+## Install and train
+
+~~~
+python -m pip install -e ".[analysis,arabic-ml,dev]"
+amid features audio/song.wav --output data/features/song.npy
+amid datasets
+amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
+~~~
+
+Feature matrix shape is [frames, 183]. Sample rate and hop length are stored in the annotation template.
+
+## Annotation protocol
+
+- **Maqam:** annotate the actual active maqam through time, not merely the song title or first phrase.
+- **Jins:** mark the active jins with start/end timestamps. Where possible, record register, melodic role and the tradition-specific name.
+- **Modulation:** annotate the boundary, source and target maqam/jins, and confidence. A modulation is a transition sequence, not simply a change in pitch histogram.
+- **Ornament:** time-local labels such as trill, vibrato, glissando, grace note, mordent, melisma or portamento. Agree on a written taxonomy first.
+- **Iqa':** record the cycle class and, where possible, beat/subdivision grid, downbeat, meter and tempo.
+- **Quarter-tone intonation:** preserve measured cents or frequency and reference tuning. Do not assume all half-flats are exactly 50 cents or that every region uses the same tuning system.
+- **Provenance:** recording ID, performer/session, tradition, rights status, source and annotator IDs.
+
+Example annotation:
+
+~~~
+{
+  "sample_rate": 22050,
+  "hop_length": 512,
+  "maqam": "Bayati",
+  "iqa": "Maqsum",
+  "segments": [
+    {"start": 0.0, "end": 10.4, "maqam": "Bayati", "jins": "Bayati"},
+    {"start": 10.4, "end": 18.0, "maqam": "Rast", "jins": "Rast"}
+  ],
+  "ornaments": [{"start": 2.1, "end": 2.6, "type": "trill"}]
+}
+~~~
+
+The CSV manifest requires recording_id, feature_path and annotation_path. Add group_id to keep excerpts from the same performer/session/source in one split. AMID splits by group, not randomly by excerpt, to reduce train/validation leakage.
+
+## Evaluation before a production claim
+
+Do not describe an untrained architecture or a training loss as a professional Arabic model. Before calling a checkpoint production-ready, report:
+- macro-F1, per-class precision/recall and confusion matrices for maqam, jins, ornament and iqa';
+- modulation-boundary F1 at a declared timestamp tolerance;
+- onset/offset error and pitch deviation in cents for transcription;
+- performer/session-disjoint and tradition-disjoint held-out test results;
+- performance by voice/instrument, region, recording quality and polyphony;
+- confidence calibration, abstention for unknown labels and inter-annotator agreement.
+
+The OCMR paper reports 66.20% accuracy for its adapted tomato baseline on its 33-maqam dataset. That result belongs to that experiment, not AMID. OCMR supplies derived pitch features rather than source audio and does not provide timestamped jins, modulation and ornament ground truth, so it cannot alone train all heads introduced here.
+
+## Default rhythm detection
+
+Every standard conversion now attempts to write a JSON report alongside the MIDI. It includes tempo, beat times, meter hypotheses and ranked iqa' templates. The baseline uses onset-envelope correlation and is intentionally transparent. Similar cycles, syncopation, tempo doubling/halving, accompaniment bleed and regional variation can make the true iqa' ambiguous. Similarity scores are not probabilities, and the report is not a substitute for expert labels.
