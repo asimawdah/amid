@@ -1,0 +1,86 @@
+"""Optional temporal multi-task neural model for Arabic music analysis.
+
+A source checkout contains the architecture only, not trained weights. Training
+requires a curated, rights-cleared, frame-annotated corpus.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+try:
+    import torch
+    from torch import nn
+except ImportError:
+    torch = None
+    nn = None
+
+
+if nn is not None:
+    class ResidualTemporalBlock(nn.Module):
+        def __init__(self, channels: int, dilation: int = 1):
+            super().__init__()
+            self.layers = nn.Sequential(
+                nn.Conv1d(
+                    channels, channels, kernel_size=5,
+                    padding=2 * dilation, dilation=dilation
+                ),
+                nn.BatchNorm1d(channels),
+                nn.GELU(),
+                nn.Dropout(0.15),
+                nn.Conv1d(channels, channels, kernel_size=1),
+                nn.BatchNorm1d(channels),
+            )
+            self.activation = nn.GELU()
+
+        def forward(self, value):
+            return self.activation(value + self.layers(value))
+
+
+    class ArabicSequenceModel(nn.Module):
+        """Frame-wise maqam/jins/ornament heads plus clip-level iqa' head."""
+
+        def __init__(
+            self,
+            feature_dim: int,
+            *,
+            maqam_classes: int,
+            jins_classes: int,
+            ornament_classes: int,
+            iqa_classes: int,
+            hidden_channels: int = 128,
+        ):
+            super().__init__()
+            self.feature_dim = feature_dim
+            self.input_projection = nn.Sequential(
+                nn.Conv1d(feature_dim, hidden_channels, kernel_size=5, padding=2),
+                nn.BatchNorm1d(hidden_channels),
+                nn.GELU(),
+            )
+            self.temporal = nn.Sequential(
+                ResidualTemporalBlock(hidden_channels, dilation=1),
+                ResidualTemporalBlock(hidden_channels, dilation=2),
+                ResidualTemporalBlock(hidden_channels, dilation=4),
+            )
+            self.maqam_head = nn.Conv1d(hidden_channels, max(1, maqam_classes), 1)
+            self.jins_head = nn.Conv1d(hidden_channels, max(1, jins_classes), 1)
+            self.ornament_head = nn.Conv1d(hidden_channels, max(1, ornament_classes), 1)
+            self.iqa_head = nn.Linear(hidden_channels, max(1, iqa_classes))
+
+        def forward(self, features):
+            # Input [batch, frames, features]; sequence outputs [batch, frames, classes].
+            hidden = self.input_projection(features.transpose(1, 2))
+            hidden = self.temporal(hidden)
+            pooled = hidden.mean(dim=-1)
+            return {
+                "maqam": self.maqam_head(hidden).transpose(1, 2),
+                "jins": self.jins_head(hidden).transpose(1, 2),
+                "ornament": self.ornament_head(hidden).transpose(1, 2),
+                "iqa": self.iqa_head(pooled),
+            }
+else:
+    class ArabicSequenceModel:  # pragma: no cover
+        def __init__(self, *args: Any, **kwargs: Any):
+            raise RuntimeError(
+                "The Arabic model requires PyTorch. Install midi-transformer[arabic-ml]."
+            )
