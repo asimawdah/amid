@@ -18,6 +18,11 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
         "modulations": [
             {"start": 1.0, "end": 1.5, "from_maqam": "Bayati", "to_maqam": "Rast"}
         ],
+        "rhythm_annotations_complete": True,
+        "beat_times": [0.0, 0.5, 1.0],
+        "downbeat_times": [0.0, 1.0],
+        "percussion_annotations_complete": True,
+        "percussion_events": [{"time": 0.5, "type": "dum", "duration": 0.1}],
         "pitch_contour": [
             {"time": 0.0, "midi_cents": 6000.0},
             {"time": 1.0, "midi_cents": 6100.0},
@@ -28,7 +33,7 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
         task: {label: index for index, label in enumerate(sorted(values))}
         for task, values in labels.items()
     }
-    targets, iqa, pitch_cents = _make_targets(annotation, 20, 10.0, vocab)
+    targets, iqa, pitch_cents, beat, downbeat = _make_targets(annotation, 20, 10.0, vocab)
 
     assert targets["maqam"][1] == vocab["maqam"]["Bayati"]
     assert targets["maqam"][15] == vocab["maqam"]["Rast"]
@@ -38,6 +43,11 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
     assert iqa == vocab["iqa"]["Maqsum"]
     assert pitch_cents[5] == 60.5
     assert np.isnan(pitch_cents[15])
+    assert targets["percussion"][5] == vocab["percussion"]["dum"]
+    assert targets["percussion"][10] != vocab["percussion"]["dum"]
+    assert beat[5] == 1.0 and beat[10] == 1.0
+    assert downbeat[5] == 1.0 and downbeat[10] == 1.0
+    assert np.isnan(beat[15]) is False
 
 
 def test_manifest_validator_checks_feature_paths_shapes_and_labels(tmp_path):
@@ -69,7 +79,8 @@ def test_pitch_contour_rejects_duplicate_or_non_finite_timestamps():
         ]
     }
     vocabulary = {
-        "maqam": {}, "jins": {}, "ornament": {}, "modulation": {}, "iqa": {}
+        "maqam": {}, "jins": {}, "ornament": {}, "modulation": {},
+        "percussion": {}, "iqa": {},
     }
     with pytest.raises(ValueError, match="strictly increasing"):
         _make_targets(annotation, 10, 10.0, vocabulary)
