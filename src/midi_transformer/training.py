@@ -1,0 +1,340 @@
+"""Reproducible multi-task training for AMID's Arabic music model."""
+
+from __future__ import annotations
+
+import csv
+import json
+import random
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+TASKS = ("maqam", "jins", "ornament")
+IGNORE_INDEX = -100
+
+
+def _read_manifest(path: str | Path) -> tuple[Path, list[dict[str, str]]]:
+    manifest = Path(path).expanduser()
+    if not manifest.is_file():
+        raise FileNotFoundError(f"Training manifest not found: {manifest}")
+    with manifest.open("r", encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        raise ValueError("Training manifest contains no recordings.")
+    for number, row in enumerate(rows, start=2):
+        for field in ("feature_path", "annotation_path"):
+            if not row.get(field):
+                raise ValueError(f"Manifest row {number} is missing {field}.")
+        for field in ("feature_path", "annotation_path"):
+            candidate = (manifest.parent / row[field]).resolve()
+            if not candidate.is_file():
+                raise FileNotFoundError(f"Manifest row {number}: missing {candidate}")
+            row[f"_{field}"] = str(candidate)
+    return manifest, rows
+
+
+def _read_annotation(path: str) -> dict[str, Any]:
+    with Path(path).open("r", encoding="utf-8") as handle:
+        value = json.load(handle)
+    if not isinstance(value, dict):
+        raise ValueError(f"Annotation must be a JSON object: {path}")
+    return value
+
+
+def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
+    labels = {task: set() for task in (*TASKS, "iqa")}
+    for task in ("maqam", "jins", "iqa"):
+        if annotation.get(task):
+            labels[task].add(str(annotation[task]))
+    for segment in annotation.get("segments", []):
+        for task in ("maqam", "jins"):
+            if segment.get(task):
+                labels[task].add(str(segment[task]))
+        for ornament in segment.get("ornaments", []):
+            labels["ornament"].add(str(ornament))
+    for event in annotation.get("ornaments", []):
+        if event.get("type"):
+            labels["ornament"].add(str(event["type"]))
+    return labels
+
+
+def validate_training_manifest(path: str | Path) -> dict[str, Any]:
+    """Validate paths and feature dimensions and inventory all labels."""
+    _, rows = _read_manifest(path)
+    feature_dim = None
+    labels = {task: set() for task in (*TASKS, "iqa")}
+    groups = set()
+    for number, row in enumerate(rows, start=2):
+        features = np.load(row["_feature_path"], mmap_mode="r")
+        if features.ndim != 2 or not features.shape[0] or not features.shape[1]:
+            raise ValueError(f"Row {number}: features must be [frames, feature_dim].")
+        if feature_dim is None:
+            feature_dim = int(features.shape[1])
+        elif feature_dim != int(features.shape[1]):
+            raise ValueError("Feature dimensions differ across recordings.")
+        annotation = _read_annotation(row["_annotation_path"])
+        for task, values in _collect_labels(annotation).items():
+            labels[task].update(values)
+        groups.add(
+            row.get("group_id") or row.get("recording_id") or Path(row["_feature_path"]).stem
+        )
+    return {
+        "recordings": len(rows),
+        "feature_dim": feature_dim,
+        "independent_groups": len(groups),
+        "labels": {task: sorted(values) for task, values in labels.items()},
+    }
+
+
+def _make_targets(
+    annotation: dict[str, Any],
+    frames: int,
+    frame_rate: float,
+    vocab: dict[str, dict[str, int]],
+):
+    targets = {
+        task: np.full(frames, IGNORE_INDEX, dtype=np.int64)
+        for task in TASKS
+    }
+    for task in ("maqam", "jins"):
+        label = annotation.get(task)
+        if label and str(label) in vocab[task]:
+            targets[task][:] = vocab[task][str(label)]
+
+    for segment in annotation.get("segments", []):
+        start = max(0, int(float(segment.get("start", 0.0)) * frame_rate))
+        end = min(frames, int(float(segment.get("end", 0.0)) * frame_rate))
+        if end <= start:
+            continue
+        for task in ("maqam", "jins"):
+            label = segment.get(task)
+            if label and str(label) in vocab[task]:
+                targets[task][start:end] = vocab[task][str(label)]
+        for label in segment.get("ornaments", []):
+            if str(label) in vocab["ornament"]:
+                targets["ornament"][start:end] = vocab["ornament"][str(label)]
+
+    for event in annotation.get("ornaments", []):
+        label = str(event.get("type", ""))
+        if label not in vocab["ornament"]:
+            continue
+        start = max(0, int(float(event.get("start", 0.0)) * frame_rate))
+        end = min(frames, int(float(event.get("end", 0.0)) * frame_rate))
+        if end > start:
+            targets["ornament"][start:end] = vocab["ornament"][label]
+
+    iqa_label = annotation.get("iqa")
+    iqa_target = vocab["iqa"].get(str(iqa_label), IGNORE_INDEX) if iqa_label else IGNORE_INDEX
+    return targets, int(iqa_target)
+
+
+def train_model(
+    manifest_path: str | Path,
+    output_path: str | Path,
+    *,
+    epochs: int = 30,
+    batch_size: int = 4,
+    learning_rate: float = 1e-3,
+    validation_fraction: float = 0.2,
+    seed: int = 42,
+    hidden_channels: int = 128,
+) -> dict[str, Any]:
+    """Train a temporal maqam/jins/ornament/iqa' model from annotated recordings."""
+    try:
+        import torch
+        from torch import nn
+    except ImportError as exc:
+        raise RuntimeError(
+            "Model training requires PyTorch. Install midi-transformer[arabic-ml]."
+        ) from exc
+
+    if epochs < 1 or batch_size < 1:
+        raise ValueError("epochs and batch_size must be positive.")
+    if not 0.05 <= validation_fraction < 0.5:
+        raise ValueError("validation_fraction must be in [0.05, 0.5).")
+
+    manifest, rows = _read_manifest(manifest_path)
+    annotations = [_read_annotation(row["_annotation_path"]) for row in rows]
+    report = validate_training_manifest(manifest)
+    if report["independent_groups"] < 2:
+        raise ValueError("At least two independent group_id values are needed for validation.")
+
+    features = [np.asarray(np.load(row["_feature_path"]), dtype=np.float32) for row in rows]
+    feature_dim = int(features[0].shape[1])
+    for index, array in enumerate(features):
+        if array.ndim != 2 or not array.shape[0] or array.shape[1] != feature_dim:
+            raise ValueError(f"Invalid feature matrix in recording {index}.")
+        if not np.isfinite(array).all():
+            raise ValueError(f"Non-finite audio features in recording {index}.")
+
+    collected = {task: set() for task in (*TASKS, "iqa")}
+    for annotation in annotations:
+        for task, values in _collect_labels(annotation).items():
+            collected[task].update(values)
+    if len(collected["maqam"]) < 2:
+        raise ValueError("Training requires at least two distinct maqam labels.")
+    vocab = {
+        task: {label: number for number, label in enumerate(sorted(values))}
+        for task, values in collected.items()
+    }
+
+    # Split at performance/session level, never by randomly sliced audio windows.
+    group_ids = [
+        row.get("group_id") or row.get("recording_id") or Path(row["_feature_path"]).stem
+        for row in rows
+    ]
+    unique_groups = sorted(set(group_ids))
+    rng = random.Random(seed)
+    rng.shuffle(unique_groups)
+    val_count = max(1, round(len(unique_groups) * validation_fraction))
+    validation_groups = set(unique_groups[:val_count])
+    train_ids = [i for i, group in enumerate(group_ids) if group not in validation_groups]
+    val_ids = [i for i, group in enumerate(group_ids) if group in validation_groups]
+    if not train_ids or not val_ids:
+        raise ValueError("Could not create non-empty group-disjoint train and validation sets.")
+
+    sample_rate, hop_length = 22050, 512
+    for annotation in annotations:
+        sample_rate = int(annotation.get("sample_rate", sample_rate))
+        hop_length = int(annotation.get("hop_length", hop_length))
+        break
+    frame_rate = sample_rate / hop_length
+    prepared = [
+        _make_targets(annotation, len(array), frame_rate, vocab)
+        for annotation, array in zip(annotations, features)
+    ]
+
+    from midi_transformer.arabic_model import ArabicSequenceModel
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = ArabicSequenceModel(
+        feature_dim,
+        maqam_classes=len(vocab["maqam"]),
+        jins_classes=len(vocab["jins"]),
+        ornament_classes=len(vocab["ornament"]),
+        iqa_classes=len(vocab["iqa"]),
+        hidden_channels=hidden_channels,
+    ).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
+    loss_fn = nn.CrossEntropyLoss(ignore_index=IGNORE_INDEX)
+
+    def collate(indices):
+        lengths = [len(features[i]) for i in indices]
+        max_frames = max(lengths)
+        x = np.zeros((len(indices), max_frames, feature_dim), dtype=np.float32)
+        y = {
+            task: np.full((len(indices), max_frames), IGNORE_INDEX, dtype=np.int64)
+            for task in TASKS
+        }
+        rhythm = np.full(len(indices), IGNORE_INDEX, dtype=np.int64)
+        for batch_index, source_index in enumerate(indices):
+            length = lengths[batch_index]
+            x[batch_index, :length] = features[source_index]
+            targets, iqa = prepared[source_index]
+            for task in TASKS:
+                y[task][batch_index, :length] = targets[task]
+            rhythm[batch_index] = iqa
+        return (
+            torch.from_numpy(x).to(device),
+            {task: torch.from_numpy(value).to(device) for task, value in y.items()},
+            torch.from_numpy(rhythm).to(device),
+            torch.tensor(lengths, device=device),
+        )
+
+    def run_epoch(indices, training):
+        model.train(training)
+        shuffled = list(indices)
+        if training:
+            random.Random(seed + len(history)).shuffle(shuffled)
+        total_loss, batches = 0.0, 0
+        counts = {task: [0, 0] for task in (*TASKS, "iqa")}
+        for start in range(0, len(shuffled), batch_size):
+            batch_ids = shuffled[start:start + batch_size]
+            x, targets, rhythm, lengths = collate(batch_ids)
+            with torch.set_grad_enabled(training):
+                predictions = model(x, lengths=lengths)
+                losses = []
+                for task in TASKS:
+                    expected = targets[task]
+                    valid = expected != IGNORE_INDEX
+                    if torch.any(valid):
+                        logits = predictions[task].reshape(-1, predictions[task].shape[-1])
+                        losses.append(loss_fn(logits, expected.reshape(-1)))
+                        guess = predictions[task].argmax(dim=-1)
+                        counts[task][0] += int(((guess == expected) & valid).sum().item())
+                        counts[task][1] += int(valid.sum().item())
+                valid_iqa = rhythm != IGNORE_INDEX
+                if torch.any(valid_iqa):
+                    losses.append(loss_fn(predictions["iqa"], rhythm))
+                    guess = predictions["iqa"].argmax(dim=-1)
+                    counts["iqa"][0] += int(((guess == rhythm) & valid_iqa).sum().item())
+                    counts["iqa"][1] += int(valid_iqa.sum().item())
+                if not losses:
+                    raise ValueError("No supervised labels found in this batch.")
+                loss = torch.stack(losses).sum()
+                if training:
+                    optimizer.zero_grad(set_to_none=True)
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    optimizer.step()
+            total_loss += float(loss.detach().cpu())
+            batches += 1
+        scores = {
+            task: (round(correct / total, 4) if total else None)
+            for task, (correct, total) in counts.items()
+        }
+        return total_loss / max(1, batches), scores
+
+    history = []
+    best_validation_loss = float("inf")
+    best_weights = None
+    for epoch in range(1, epochs + 1):
+        train_loss, train_accuracy = run_epoch(train_ids, True)
+        validation_loss, validation_accuracy = run_epoch(val_ids, False)
+        history.append({
+            "epoch": epoch,
+            "train_loss": round(train_loss, 5),
+            "validation_loss": round(validation_loss, 5),
+            "train_accuracy": train_accuracy,
+            "validation_accuracy": validation_accuracy,
+        })
+        if validation_loss < best_validation_loss:
+            best_validation_loss = validation_loss
+            best_weights = {
+                key: value.detach().cpu().clone()
+                for key, value in model.state_dict().items()
+            }
+
+    destination = Path(output_path).expanduser()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "architecture": "amid-arabic-sequence-v1",
+            "feature_dim": feature_dim,
+            "hidden_channels": hidden_channels,
+            "labels": vocab,
+            "state_dict": best_weights,
+            "best_validation_loss": best_validation_loss,
+            "history": history,
+            "train_recordings": len(train_ids),
+            "validation_recordings": len(val_ids),
+            "feature_config": {
+                "sample_rate": sample_rate,
+                "hop_length": hop_length,
+                "bins_per_octave": 36,
+                "octaves": 5,
+            },
+        },
+        destination,
+    )
+    return {
+        "model_path": str(destination),
+        "device": str(device),
+        "train_recordings": len(train_ids),
+        "validation_recordings": len(val_ids),
+        "best_validation_loss": round(best_validation_loss, 5),
+        "history": history,
+        "labels": vocab,
+    }
