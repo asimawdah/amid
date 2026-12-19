@@ -66,6 +66,7 @@ def transcribe_audio(
     drum_engine: str = "auto",
     auto_analysis: bool = True,
     analysis_report_path: str | Path | None = None,
+    arabic_model_path: str | Path | None = None,
 ) -> Path:
     """Transcribe audio and, by default, write an automatic analysis sidecar.
 
@@ -220,6 +221,14 @@ def transcribe_audio(
                 "install midi-transformer[analysis] to enable it.",
                 file=__import__("sys").stderr,
             )
+
+        if arabic_model_path:
+            try:
+                from midi_transformer.model_inference import analyze_with_trained_model
+                report["arabic_model"] = analyze_with_trained_model(source, arabic_model_path)
+            except Exception as exc:
+                report["arabic_model_error"] = str(exc)
+                print(f"amid: warning: trained Arabic model inference failed: {exc}", file=__import__("sys").stderr)
 
         from midi_transformer.audio_analysis import write_analysis_report
         report_path = (
