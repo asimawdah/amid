@@ -61,7 +61,7 @@ def analyze_with_trained_model(
         checkpoint = torch.load(model_file, map_location="cpu", weights_only=True)
     except TypeError:
         checkpoint = torch.load(model_file, map_location="cpu")
-    if checkpoint.get("architecture") != "amid-arabic-sequence-v2":
+    if checkpoint.get("architecture") != "amid-arabic-sequence-v3":
         raise ValueError("Unsupported AMID Arabic model checkpoint architecture.")
 
     from midi_transformer.arabic_model import ArabicSequenceModel
@@ -125,7 +125,7 @@ def analyze_with_trained_model(
         task: torch.cat(chunks, dim=1)
         for task, chunks in sequence_chunks.items()
     }
-    pitch_values = torch.cat(pitch_chunks, dim=1)[0].numpy()
+    pitch_values = torch.cat(pitch_chunks, dim=1)[0].numpy() * 100.0
     if checkpoint.get("pitch_cents_supervised", False):
         frame_rate = sample_rate / hop_length
         stride = max(1, round(frame_rate / 10.0))
