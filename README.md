@@ -1,33 +1,29 @@
-# MIDI Transformer
+# AMID — Audio to MIDI
 
-Audio-to-MIDI transcription in Python, with an optional maqam-aware export path for Arabic music and quarter-tone notes.
+**AMID** is a Python audio-to-MIDI transcription toolkit with optional source separation, percussion transcription, quarter-tone MIDI export, and Arabic maqam analysis.
 
-## Current approach
+It is designed as a modular foundation for Western and Arabic recordings. It is not yet a universal or lossless music transcription system: dense commercial mixes, overlapping instruments, vocals, microtonal ornaments, and regional rhythmic styles still require testing and refinement.
 
-The transcription engine is [Spotify Basic Pitch](https://github.com/spotify/basic-pitch), a lightweight neural audio-to-MIDI model. It supports polyphonic note transcription and pitch-bend detection. It generally works best on recordings dominated by one instrument.
+## What it does
 
-Python is used because its audio and music-information-retrieval ecosystem is substantially stronger for this machine-learning workload than Go's current ecosystem.
+- Convert audio recordings to editable Standard MIDI files using [Spotify Basic Pitch](https://github.com/spotify/basic-pitch).
+- Optionally separate a full mix into vocals, drums, bass, and accompaniment using [Demucs](https://github.com/facebookresearch/demucs).
+- Support the Demucs six-source model when selected, including separate guitar and piano stems where that model provides them.
+- Transcribe separated pitched stems independently, then combine them into named MIDI tracks.
+- Add a separate percussion track using [DrumScript](https://drumscript.github.io/DrumScript/latest/) for Western drum kits when installed, or the built-in DSP fallback.
+- Use an alternate approximate General MIDI mapping for Arabic percussion such as dum, tak, slap, riq, and shaker.
+- Analyze a MIDI transcription and rank likely maqam/scale templates.
+- Represent quarter-tone tuning with MIDI Pitch Bend instead of rounding every microtone to an equal-tempered semitone.
 
-## Features in this first implementation
-
-- Transcribe a supported audio recording into a Standard MIDI File.
-- Keep the original Basic Pitch chromatic output when no scale is specified.
-- Optionally constrain notes to Western scales or common Arabic maqam templates.
-- Represent quarter-tone scale notes using MIDI pitch-wheel messages rather than rounding every note to the nearest semitone.
-- Expose a command-line interface and a small Python API.
-
-Supported scale profiles currently include:
-
-| Family | Profiles |
-| --- | --- |
-| Arabic maqamat | Rast, Bayati, Hijaz, Nahawand, Kurd, Ajam, Saba, Sikah |
-| Western scales | Major, Minor, Harmonic Minor, Melodic Minor |
-
-These are initial octave pitch-collection templates. Real maqam practice is more nuanced: melodic direction, jins, modulation, regional tuning, and performance style can change the notes used. The templates are intended as an editable starting point, not as a claim that every maqam performance can be represented by one fixed scale.
+Basic Pitch supports polyphonic, instrument-agnostic transcription and pitch-bend detection, but its own project documentation says it works best on one instrument at a time. The optional separation pipeline is intended to reduce that problem by transcribing stems independently.
 
 ## Installation
 
-Use Python 3.10 or 3.11 in this initial release.
+Python 3.10 or 3.11 is supported by this initial package configuration.
+
+### Full installation
+
+This installs the transcription model, source separation, audio analysis, and the optional drum transcription backend:
 
 ~~~bash
 git clone https://github.com/asimawdah/midi-transformer.git
@@ -35,61 +31,160 @@ cd midi-transformer
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
+python -m pip install -e ".[full]"
+~~~
+
+For a lighter install, choose only the components you need:
+
+~~~bash
 python -m pip install -e ".[transcription]"
+python -m pip install -e ".[separation]"
+python -m pip install -e ".[analysis]"
+python -m pip install -e ".[drums]"
 ~~~
 
-On Windows, activate the environment with .venv\Scripts\activate.
+Demucs downloads its selected pretrained model on first use. Separation can be CPU- or GPU-intensive and may need substantial memory.
 
-## Usage
+## CLI
 
-Basic transcription (no scale correction):
+The command is named **amid**.
+
+### Basic conversion
 
 ~~~bash
-midi-transformer input.mp3 output.mid
+amid song.mp3 song.mid
 ~~~
 
-Constrain the transcription to A Nahawand:
+The direct form is an alias for amid convert.
+
+### Automatic maqam analysis
 
 ~~~bash
-midi-transformer input.mp3 output.mid --maqam nahawand --tonic A
+amid song.mp3 song.mid --maqam auto
+amid analyze song.mid --top 8
 ~~~
 
-Constrain it to C Rast, including quarter-tone output:
+--maqam auto ranks likely templates from the transcription and prints the top match. It deliberately keeps the original MIDI notes and pitch bends; it does not automatically retune the song to the guessed scale. This preserves expressive slides and ornaments.
+
+### Constrain notes to a selected maqam
 
 ~~~bash
-midi-transformer input.wav output.mid --maqam rast --tonic C
+amid song.mp3 song-rast.mid --maqam rast --tonic C
+amid song.mp3 song-bayati.mid --maqam bayati --tonic D
+amid song.mp3 song-nahawand.mid --maqam nahawand --tonic A
 ~~~
 
-Replace an existing output file by adding --force.
-
-Available profiles can be listed with:
+Quarter-tone tonic spellings are supported, for example:
 
 ~~~bash
-midi-transformer --help
+amid song.mp3 song.mid --maqam sikah --tonic E-half-flat
 ~~~
+
+An explicit maqam constrains the detected note pitches to the selected pitch collection. This is a destructive correction step and does not currently preserve the original per-note expressive pitch-bend curves. Keep an unmodified export as a reference.
+
+### Separate the mix and transcribe the stems
+
+~~~bash
+amid convert song.mp3 song-separated.mid --separate
+~~~
+
+Add a drum track:
+
+~~~bash
+amid convert song.mp3 song-full.mid --separate --drums
+~~~
+
+Select an Arabic percussion mapping:
+
+~~~bash
+amid convert arabic-song.mp3 arabic-song.mid --separate --drums --drum-style arabic
+~~~
+
+Use Demucs' six-source model to request guitar and piano stems where supported:
+
+~~~bash
+amid convert song.mp3 song-6-stems.mid --separate --demucs-model htdemucs_6s
+~~~
+
+For a Western drum kit, --drum-engine auto uses DrumScript when installed and falls back to AMID's DSP classifier. --drum-engine heuristic forces the built-in fallback. --drum-engine drumscript requires DrumScript. The Arabic mapping uses the built-in classifier because conventional drum-kit labels do not adequately describe darbuka/riq techniques.
+
+### Other commands
+
+~~~bash
+amid separate song.mp3 --output-dir ./stems
+amid maqamat
+amid --help
+amid --version
+~~~
+
+Use --force to overwrite an existing MIDI file.
+
+## Built-in pitch collections
+
+The profiles below are simplified octave templates, not a complete list of every regional maqam, jins, or performance variant.
+
+| Arabic maqam templates | Western scale templates |
+| --- | --- |
+| Rast | Major |
+| Bayati | Minor |
+| Hijaz | Harmonic Minor |
+| Nahawand | Melodic Minor |
+| Kurd | |
+| Ajam | |
+| Saba | |
+| Sikah | |
+| Huzam | |
+| Jiharkah | |
+| Nikriz | |
+| Nawa Athar | |
+| Lami | |
+
+The tonic can be specified in semitone or quarter-tone spellings. The pitch templates use quarter-tone steps internally. Real maqam practice can use different ascending and descending forms, different ajnas in different registers, modulation, ornamentation, and regional tuning.
 
 ## Python API
 
 ~~~python
 from midi_transformer.transcriber import transcribe_audio
+from midi_transformer.maqam_analysis import analyze_midi_data
+import pretty_midi
 
+# Basic conversion
 transcribe_audio("song.mp3", "song.mid")
+
+# Split a mixed recording, then make independent pitched tracks and percussion
+transcribe_audio(
+    "arabic-song.mp3",
+    "arabic-song.mid",
+    separate=True,
+    include_drums=True,
+    drum_style="arabic",
+)
+
+# Explicit scale constraint with quarter-tone support
 transcribe_audio(
     "arabic-song.wav",
-    "arabic-song.mid",
-    scale_name="bayati",
-    tonic="D",
+    "arabic-nahawand.mid",
+    scale_name="nahawand",
+    tonic="A",
 )
+
+# Rank likely maqamat from an existing MIDI file
+midi_data = pretty_midi.PrettyMIDI("song.mid")
+candidates = analyze_midi_data(midi_data, top_n=5)
+for candidate in candidates:
+    print(candidate.name, candidate.tonic, candidate.score)
 ~~~
 
-## Current limitations
+## Current limitations and honest scope
 
-- This is a first working foundation, not yet a universal transcription system. A mixed commercial recording can contain vocals, several instruments, percussion, effects, and dense arrangements that are difficult to separate accurately.
-- Basic Pitch is designed for pitched-note transcription. Dedicated drum/percussion recognition and rhythm-pattern reconstruction are still future work.
-- Automatic maqam and tonic recognition is not included yet. Select a profile and tonic explicitly for now.
-- The scale profiles are simplified. Advanced maqam-aware transcription will need melodic-context analysis, jins transitions, tuning estimation, and test recordings from multiple musical traditions.
-- Scale-constrained export currently replaces the model's original expressive pitch-bend curves with fixed tuning offsets per note group; preserving bends and ornaments is a planned improvement.
-- The quarter-tone exporter uses independent MIDI channels for different pitch-wheel offsets. Standard MIDI 1.0 has a finite number of channels, so extremely complex tuning combinations may exceed that limit.
+- **No converter can promise perfect transcription of every song.** Audio-to-MIDI is an estimation problem, and results depend on arrangement, recording quality, instrument overlap, effects, and tuning.
+- **Basic Pitch is not a source separator.** It works best when one instrument dominates a recording. Demucs can reduce overlap but stems may still contain bleed, and the accompaniment stem can contain several instruments.
+- **Six-stem separation is model-dependent.** The optional Demucs six-source model adds guitar and piano stems, but separation artifacts and leakage are possible.
+- **Percussion is an evolving part of the project.** DrumScript 0.4.x is currently alpha. The built-in classifier is a transparent onset/frequency heuristic, not a trained universal drum recognizer. Arabic kit note mappings are approximations to available MIDI percussion sounds, not a universal darbuka/riq standard.
+- **Automatic maqam recognition is heuristic.** Current ranking uses duration-weighted pitch-class fit. It does not yet model melodic direction, jins transitions, modulation, phrase endings, regional intonation, or instrument-specific ornaments.
+- **Maqam templates are simplified.** A fixed scale is not enough to represent every performance of a maqam. Musicologist-reviewed reference recordings and labeled datasets are needed for broader coverage.
+- **Explicit scale correction is destructive.** It currently maps note events to a fixed scale pitch and does not retain the original pitch-bend curve. Automatic analysis leaves the original MIDI unchanged.
+- **The quarter-tone MIDI writer uses pitch-bend channels.** Standard MIDI 1.0 has a finite number of channels, so very complex simultaneous microtonal tunings may exceed the available melodic channels.
 
 ## Development
 
@@ -98,4 +193,10 @@ python -m pip install -e ".[dev]"
 python -m pytest
 ~~~
 
-Contributions and real-world audio test cases are welcome.
+For better validation, test with clean monophonic sources, polyphonic single-instrument recordings, separated stems, multi-instrument mixes, and Arabic recordings with documented maqam, tonic, rhythmic cycle, and microtonal reference notes. Do not use only synthetic note sequences to judge real-world transcription quality.
+
+## References
+
+- [Spotify Basic Pitch](https://github.com/spotify/basic-pitch)
+- [Demucs](https://github.com/facebookresearch/demucs)
+- [DrumScript documentation](https://drumscript.github.io/DrumScript/latest/)
