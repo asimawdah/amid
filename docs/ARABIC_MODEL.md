@@ -6,6 +6,7 @@ AMID now contains a trainable temporal multi-task neural architecture and a repr
 - frame-wise maqam;
 - frame-wise jins;
 - frame-wise ornament classes;
+- frame-wise continuous lead-melody pitch in absolute MIDI cents;
 - recording-level iqa' class.
 
 The encoder is a temporal residual convolution network. Input features are a 36-bin-per-octave CQT over five octaves (180 tonal bins, approximately 20-cent spacing) plus onset strength, RMS energy and spectral centroid, for 183 float features per frame.
@@ -30,7 +31,7 @@ Feature matrix shape is [frames, 183]. Sample rate and hop length are stored in 
 - **Modulation:** annotate the boundary, source and target maqam/jins, and confidence. A modulation is a transition sequence, not simply a change in pitch histogram.
 - **Ornament:** time-local labels such as trill, vibrato, glissando, grace note, mordent, melisma or portamento. Agree on a written taxonomy first.
 - **Iqa':** record the cycle class and, where possible, beat/subdivision grid, downbeat, meter and tempo.
-- **Quarter-tone intonation:** preserve measured cents or frequency and reference tuning. Do not assume all half-flats are exactly 50 cents or that every region uses the same tuning system.
+- **Quarter-tone intonation:** add a monophonic lead contour as timestamped absolute MIDI cents (MIDI note number multiplied by 100, plus the measured cent offset). At least two points are required; only the interval between supplied points is supervised. Do not assume all half-flats are exactly 50 cents or that every region uses the same tuning system.
 - **Provenance:** recording ID, performer/session, tradition, rights status, source and annotator IDs.
 
 Example annotation:
@@ -56,7 +57,7 @@ The CSV manifest requires recording_id, feature_path and annotation_path. Add gr
 Do not describe an untrained architecture or a training loss as a professional Arabic model. Before calling a checkpoint production-ready, report:
 - macro-F1, per-class precision/recall and confusion matrices for maqam, jins, ornament and iqa';
 - modulation-boundary F1 at a declared timestamp tolerance;
-- onset/offset error and pitch deviation in cents for transcription;
+- onset/offset error and pitch deviation in cents for transcription; report lead-contour MAE separately;
 - performer/session-disjoint and tradition-disjoint held-out test results;
 - performance by voice/instrument, region, recording quality and polyphony;
 - confidence calibration, abstention for unknown labels and inter-annotator agreement.
