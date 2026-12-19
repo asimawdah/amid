@@ -211,6 +211,7 @@ def _run_theory_export(args) -> int:
         catalog = fetch_reference_catalog(
             timeout=args.timeout,
             include_sources=not args.no_sources,
+            include_realizations=args.include_realizations,
         )
         output = write_reference_catalog(catalog, args.output)
         print(f"DiArMaqAr catalogue: {output}")
@@ -286,6 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
     theory_export.add_argument("--output", default="data/reference/diarmaqar.json")
     theory_export.add_argument("--timeout", type=float, default=30.0)
     theory_export.add_argument("--no-sources", action="store_true")
+    theory_export.add_argument("--include-realizations", action="store_true", help="Also fetch maqamat/ajnas for each tuning-system starting-note context; this makes many additional API requests.")
     theory_export.set_defaults(handler=_run_theory_export)
 
     separate = subparsers.add_parser("separate", help="Separate a recording into audio stems.")
