@@ -1,16 +1,16 @@
 from midi_transformer import theory
 
 
-def test_reference_catalog_fetches_realizations_per_starting_note(monkeypatch):
+def test_reference_catalog_fetches_documented_realizations_and_limits_contexts(monkeypatch):
     requested = []
 
     def fake_fetch(url, *, timeout):
         requested.append(url)
-        return {"url": url}
+        return {"url": url, "count": 3, "data": []}
 
     monkeypatch.setattr(theory, "_fetch_json", fake_fetch)
     tuning_payload = {
-        "count": 1,
+        "count": 2,
         "data": [
             {
                 "tuningSystem": {"idName": "example_tuning"},
@@ -19,15 +19,47 @@ def test_reference_catalog_fetches_realizations_per_starting_note(monkeypatch):
         ],
     }
 
-    realizations, errors = theory._fetch_tuning_realizations(
-        tuning_payload, timeout=2.0
+    realizations, errors, coverage = theory._fetch_tuning_realizations(
+        tuning_payload, timeout=2.0, max_contexts=1
     )
 
     assert not errors
-    assert set(realizations) == {"example_tuning/rast", "example_tuning/yegah"}
-    assert len(requested) == 4
-    assert any("includeMaqamDegrees=true" in url for url in requested)
-    assert any("includeJinsDegrees=true" in url for url in requested)
+    assert list(realizations) == ["example_tuning/rast"]
+    assert coverage == {
+        "available_contexts": 2,
+        "requested_contexts": 1,
+        "exported_contexts": 1,
+        "omitted_contexts": 1,
+    }
+    assert len(requested) == 2
+    assert any("/maqamat?" in url and "includeMaqamDegrees=true" in url for url in requested)
+    assert any("/ajnas?" in url and "includeOctaveRenderings=true" in url for url in requested)
+    assert all("includeJinsDegrees" not in url for url in requested)
+
+
+def test_catalog_does_not_call_undocumented_statistics_endpoint(monkeypatch):
+    requested = []
+
+    def fake_fetch(url, *, timeout):
+        requested.append(url)
+        return {"count": 2, "data": []}
+
+    monkeypatch.setattr(theory, "_fetch_json", fake_fetch)
+    catalog = theory.fetch_reference_catalog(include_sources=False)
+
+    assert catalog["complete"] is True
+    assert "statistics" not in catalog["data"]
+    assert all(not url.endswith("/statistics") for url in requested)
+    assert catalog["record_counts"]["maqamat"] == 2
+
+
+def test_invalid_context_limit_is_rejected():
+    try:
+        theory._fetch_tuning_realizations({}, max_contexts=0)
+    except ValueError as exc:
+        assert "max_contexts" in str(exc)
+    else:
+        raise AssertionError("Expected max_contexts=0 to fail")
 
 
 def test_catalog_writer_preserves_arabic_text(tmp_path):
