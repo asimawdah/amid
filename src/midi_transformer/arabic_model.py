@@ -17,6 +17,17 @@ except ImportError:
 
 
 if nn is not None:
+    class ChannelLayerNorm(nn.Module):
+        """Normalize channels independently at each frame (padding-safe)."""
+
+        def __init__(self, channels: int):
+            super().__init__()
+            self.norm = nn.LayerNorm(channels)
+
+        def forward(self, value):
+            return self.norm(value.transpose(1, 2)).transpose(1, 2)
+
+
     class ResidualTemporalBlock(nn.Module):
         def __init__(self, channels: int, dilation: int = 1):
             super().__init__()
@@ -25,11 +36,11 @@ if nn is not None:
                     channels, channels, kernel_size=5,
                     padding=2 * dilation, dilation=dilation
                 ),
-                nn.BatchNorm1d(channels),
+                ChannelLayerNorm(channels),
                 nn.GELU(),
                 nn.Dropout(0.15),
                 nn.Conv1d(channels, channels, kernel_size=1),
-                nn.BatchNorm1d(channels),
+                ChannelLayerNorm(channels),
             )
             self.activation = nn.GELU()
 
@@ -55,7 +66,7 @@ if nn is not None:
             self.feature_dim = feature_dim
             self.input_projection = nn.Sequential(
                 nn.Conv1d(feature_dim, hidden_channels, kernel_size=5, padding=2),
-                nn.BatchNorm1d(hidden_channels),
+                ChannelLayerNorm(hidden_channels),
                 nn.GELU(),
             )
             self.temporal = nn.Sequential(
