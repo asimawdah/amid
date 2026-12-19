@@ -51,8 +51,16 @@ def rank_iqa_templates(
 
     signal = np.asarray(onset_envelope, dtype=np.float64)
     times = np.asarray(frame_times, dtype=np.float64)
-    if tempo_bpm <= 0 or signal.size < 4 or times.size != signal.size:
+    if top_n < 1:
+        raise ValueError("top_n must be at least 1.")
+    if not np.isfinite(tempo_bpm) or tempo_bpm <= 0:
         return []
+    if signal.ndim != 1 or times.ndim != 1 or signal.size < 4 or times.size != signal.size:
+        return []
+    if not np.isfinite(signal).all() or not np.isfinite(times).all():
+        raise ValueError("Onset and frame-time arrays must contain only finite values.")
+    if np.any(np.diff(times) <= 0):
+        raise ValueError("frame_times must be strictly increasing.")
     if signal.max(initial=0.0) <= 0:
         return []
     scale = max(float(np.percentile(signal, 95)), 1e-8)
@@ -128,6 +136,12 @@ def extract_sequence_features(
             "Feature extraction requires librosa. Install midi-transformer[analysis]."
         ) from exc
 
+    if sample_rate <= 0 or hop_length <= 0 or bins_per_octave < 12 or octaves < 1:
+        raise ValueError(
+            "sample_rate/hop_length/octaves must be positive and bins_per_octave >= 12."
+        )
+    if sample_rate <= 0:
+        raise ValueError("sample_rate must be positive.")
     source = Path(audio_path).expanduser()
     if not source.is_file():
         raise FileNotFoundError(f"Audio file does not exist: {source}")
