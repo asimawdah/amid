@@ -34,6 +34,51 @@ def _decode_segments(logits, vocabulary: dict[str, int], *, sample_rate: int, ho
     return result
 
 
+def _decode_event_times(
+    logits,
+    *,
+    sample_rate: int,
+    hop_length: int,
+    threshold: float = 0.5,
+    minimum_separation_ms: float = 100.0,
+) -> list[dict[str, float]]:
+    """Decode local maxima from a trained beat/downbeat probability track."""
+    import numpy as np
+    import torch
+
+    if not 0.0 < threshold < 1.0:
+        raise ValueError("threshold must be between zero and one.")
+    if minimum_separation_ms < 0:
+        raise ValueError("minimum_separation_ms cannot be negative.")
+    probabilities = torch.sigmoid(logits)[0].detach().cpu().numpy()
+    if not len(probabilities):
+        return []
+    left = np.r_[-np.inf, probabilities[:-1]]
+    right = np.r_[probabilities[1:], -np.inf]
+    peak_indices = np.flatnonzero(
+        (probabilities >= threshold)
+        & (probabilities >= left)
+        & (probabilities > right)
+    )
+    # Non-maximum suppression keeps only the strongest event within the
+    # requested time tolerance.
+    minimum_frames = max(
+        1, int(round(minimum_separation_ms * sample_rate / (1000.0 * hop_length)))
+    )
+    selected: list[int] = []
+    for index in sorted(peak_indices, key=lambda item: probabilities[item], reverse=True):
+        if all(abs(int(index) - kept) >= minimum_frames for kept in selected):
+            selected.append(int(index))
+    selected.sort()
+    return [
+        {
+            "time": round(index * hop_length / sample_rate, 4),
+            "confidence": round(float(probabilities[index]), 4),
+        }
+        for index in selected
+    ]
+
+
 def analyze_with_trained_model(
     audio_path: str | Path,
     checkpoint_path: str | Path,
@@ -66,7 +111,7 @@ def analyze_with_trained_model(
         checkpoint = torch.load(model_file, map_location="cpu", weights_only=True)
     except TypeError:
         checkpoint = torch.load(model_file, map_location="cpu")
-    if checkpoint.get("architecture") != "amid-arabic-sequence-v4":
+    if checkpoint.get("architecture") != "amid-arabic-sequence-v5":
         raise ValueError("Unsupported AMID Arabic model checkpoint architecture.")
 
     from midi_transformer.arabic_model import ArabicSequenceModel
@@ -97,6 +142,7 @@ def analyze_with_trained_model(
         jins_classes=len(labels.get("jins", {})),
         ornament_classes=len(labels.get("ornament", {})),
         modulation_classes=len(labels.get("modulation", {})),
+        percussion_classes=len(labels.get("percussion", {})),
         iqa_classes=len(labels.get("iqa", {})),
         hidden_channels=int(checkpoint.get("hidden_channels", 128)),
     )
@@ -105,8 +151,12 @@ def analyze_with_trained_model(
     model.to(device)
     model.eval()
 
-    sequence_chunks = {task: [] for task in ("maqam", "jins", "ornament", "modulation")}
+    sequence_chunks = {
+        task: [] for task in ("maqam", "jins", "ornament", "modulation", "percussion")
+    }
     pitch_chunks = []
+    beat_chunks = []
+    downbeat_chunks = []
     rhythm_logits = []
     rhythm_weights = []
     total_frames = len(features)
@@ -126,6 +176,8 @@ def analyze_with_trained_model(
             for task in sequence_chunks:
                 sequence_chunks[task].append(output[task][:, local_start:local_end].cpu())
             pitch_chunks.append(output["pitch_midi"][:, local_start:local_end].cpu())
+            beat_chunks.append(output["beat"][:, local_start:local_end].cpu())
+            downbeat_chunks.append(output["downbeat"][:, local_start:local_end].cpu())
             rhythm_logits.append(output["iqa"].cpu())
             rhythm_weights.append(central_end - central_start)
 
@@ -134,6 +186,8 @@ def analyze_with_trained_model(
         for task, chunks in sequence_chunks.items()
     }
     pitch_values = torch.cat(pitch_chunks, dim=1)[0].numpy() * 100.0
+    beat_logits = torch.cat(beat_chunks, dim=1)
+    downbeat_logits = torch.cat(downbeat_chunks, dim=1)
     if checkpoint.get("pitch_cents_supervised", False):
         frame_rate = sample_rate / hop_length
         stride = max(1, round(frame_rate / 10.0))
@@ -167,6 +221,19 @@ def analyze_with_trained_model(
             sequence_logits["modulation"], labels.get("modulation", {}),
             sample_rate=sample_rate, hop_length=hop_length,
         ),
+        "percussion_segments": [
+            segment for segment in _decode_segments(
+                sequence_logits["percussion"], labels.get("percussion", {}),
+                sample_rate=sample_rate, hop_length=hop_length,
+            ) if segment["label"] != "__no_percussion__"
+        ] if checkpoint.get("percussion_supervised", False) else None,
+        "beat_events": _decode_event_times(
+            beat_logits, sample_rate=sample_rate, hop_length=hop_length
+        ) if checkpoint.get("beat_supervised", False) else None,
+        "downbeat_events": _decode_event_times(
+            downbeat_logits, sample_rate=sample_rate, hop_length=hop_length,
+            minimum_separation_ms=200.0,
+        ) if checkpoint.get("downbeat_supervised", False) else None,
     }
     if labels.get("iqa"):
         combined_logits = sum(
