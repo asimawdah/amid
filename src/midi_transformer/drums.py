@@ -1,13 +1,15 @@
-"""Optional heuristic drum transcription.
+"""Optional percussion transcription engines.
 
-This frequency/onset classifier is a transparent baseline, not a neural
-instrument recognizer. It works best on an isolated percussion/drum stem.
+The built-in classifier is a lightweight DSP fallback. DrumScript can be used
+as a dedicated drum transcription backend when installed; its current release
+is alpha, so its result should also be checked by ear.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 
@@ -41,7 +43,7 @@ ARABIC_KIT = {
 def _classify_spectral_frame(low: float, low_mid: float, mid: float, high: float, style: str):
     total = max(1e-12, low + low_mid + mid + high)
     low_r, low_mid_r, mid_r, high_r = (
-        low / total, low_mid / total, mid / total, high / total
+        value / total for value in (low, low_mid, mid, high)
     )
 
     if low_r > 0.42:
@@ -90,7 +92,7 @@ def transcribe_drum_audio(
     if audio.size == 0:
         raise ValueError("The drum audio file is empty.")
 
-    harmonic, percussive = librosa.effects.hpss(audio)
+    _, percussive = librosa.effects.hpss(audio)
     onset_env = librosa.onset.onset_strength(y=percussive, sr=sample_rate)
     onset_frames = librosa.onset.onset_detect(
         onset_envelope=onset_env,
@@ -113,25 +115,29 @@ def transcribe_drum_audio(
     kit = ARABIC_KIT if style == "arabic" else WESTERN_KIT
     hits: list[DrumHit] = []
     last_time = -1.0
+
     for frame in onset_frames:
         frame = int(frame)
         start = max(0, frame - 1)
         end = min(spectrum.shape[1], frame + 5)
         if end <= start:
             continue
-        band_energy = [
-            float(np.mean(spectrum[mask, start:end] ** 2))
-            if np.any(mask) else 0.0
+        energies = [
+            float(np.mean(spectrum[mask, start:end] ** 2)) if np.any(mask) else 0.0
             for mask in band_masks
         ]
-        label = _classify_spectral_frame(*band_energy, style)
+        label = _classify_spectral_frame(*energies, style)
         note, pretty_label = kit[label]
-        time_seconds = float(librosa.frames_to_time(frame, sr=sample_rate, hop_length=512))
-
+        time_seconds = float(
+            librosa.frames_to_time(frame, sr=sample_rate, hop_length=512)
+        )
         if time_seconds - last_time < 0.055:
             continue
         strength = float(onset_env[frame]) if frame < len(onset_env) else 0.0
-        velocity = max(35, min(127, round(45 + 82 * min(1.0, strength / max(sensitivity, 1e-6)))))
+        velocity = max(
+            35,
+            min(127, round(45 + 82 * min(1.0, strength / max(sensitivity, 1e-6)))),
+        )
         hits.append(DrumHit(time_seconds, note, velocity, pretty_label))
         last_time = time_seconds
 
@@ -139,11 +145,11 @@ def transcribe_drum_audio(
 
 
 def hits_to_pretty_midi(hits: list[DrumHit]) -> Any:
-    """Convert detected hits into a PrettyMIDI percussion instrument."""
+    """Convert locally detected hits into a PrettyMIDI percussion instrument."""
     try:
         import pretty_midi
     except ImportError as exc:
-        raise RuntimeError("Install Basic Pitch to add pretty_midi support.") from exc
+        raise RuntimeError("Install pretty_midi to create percussion tracks.") from exc
 
     instrument = pretty_midi.Instrument(program=0, is_drum=True, name="Drums")
     for hit in hits:
@@ -156,3 +162,62 @@ def hits_to_pretty_midi(hits: list[DrumHit]) -> Any:
             )
         )
     return instrument
+
+
+def transcribe_drum_track(
+    input_path: str | Path,
+    *,
+    style: str = "western",
+    engine: str = "auto",
+    full_song: bool = False,
+) -> Any | None:
+    """Return one PrettyMIDI drum instrument using DrumScript or the DSP fallback.
+
+    DrumScript is used for Western kit transcription when available. The local
+    Arabic kit mapping remains the default for Arabic percussion because DrumScript
+    currently targets conventional drum-set classes rather than darbuka/riq.
+    """
+    if engine not in {"auto", "drumscript", "heuristic"}:
+        raise ValueError("engine must be auto, drumscript, or heuristic.")
+
+    if style == "western" and engine in {"auto", "drumscript"}:
+        try:
+            import drumscript
+            import pretty_midi
+
+            with TemporaryDirectory(prefix="amid-drumscript-") as temporary_dir:
+                result = drumscript.transcribe(
+                    str(input_path),
+                    full_song=full_song,
+                    output_dir=temporary_dir,
+                    output_filename="amid_drums",
+                    midi_only=True,
+                )
+                midi_path = result.get("midi_path") if hasattr(result, "get") else None
+                if not midi_path or not Path(midi_path).is_file():
+                    raise RuntimeError("DrumScript did not return a readable MIDI output.")
+                drum_midi = pretty_midi.PrettyMIDI(str(midi_path))
+                drum_instruments = [
+                    instrument for instrument in drum_midi.instruments
+                    if instrument.notes
+                ]
+                if not drum_instruments:
+                    raise RuntimeError("DrumScript returned an empty drum MIDI file.")
+                combined = pretty_midi.Instrument(
+                    program=0, is_drum=True, name="DrumScript percussion"
+                )
+                for instrument in drum_instruments:
+                    combined.notes.extend(instrument.notes)
+                return combined
+        except ImportError:
+            if engine == "drumscript":
+                raise RuntimeError(
+                    "DrumScript is not installed. Install it with: "
+                    "python -m pip install 'midi-transformer[drums]'."
+                )
+        except Exception as exc:
+            if engine == "drumscript":
+                raise RuntimeError(f"DrumScript transcription failed: {exc}") from exc
+
+    hits = transcribe_drum_audio(input_path, style=style)
+    return hits_to_pretty_midi(hits) if hits else None
