@@ -241,6 +241,63 @@ def _make_targets(
     return targets, int(iqa_target), pitch_cents
 
 
+def _classification_metrics(
+    confusion: np.ndarray,
+    labels: dict[str, int],
+) -> dict[str, Any]:
+    """Compute per-class precision/recall/F1 and support-aware macro scores."""
+    matrix = np.asarray(confusion, dtype=np.int64)
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError("Confusion matrix must be square.")
+    diagonal = np.diag(matrix).astype(np.float64)
+    support = matrix.sum(axis=1).astype(np.float64)
+    predicted = matrix.sum(axis=0).astype(np.float64)
+    precision = np.divide(
+        diagonal, predicted, out=np.zeros_like(diagonal), where=predicted > 0
+    )
+    recall = np.divide(
+        diagonal, support, out=np.zeros_like(diagonal), where=support > 0
+    )
+    f1 = np.divide(
+        2.0 * precision * recall,
+        precision + recall,
+        out=np.zeros_like(precision),
+        where=(precision + recall) > 0,
+    )
+    supported = support > 0
+    total = int(support.sum())
+    accuracy = float(diagonal.sum() / total) if total else None
+
+    per_class = {}
+    for name, index in labels.items():
+        if index >= len(support):
+            continue
+        per_class[name] = {
+            "precision": round(float(precision[index]), 4),
+            "recall": round(float(recall[index]), 4),
+            "f1": round(float(f1[index]), 4),
+            "support": int(support[index]),
+        }
+
+    return {
+        "accuracy": round(accuracy, 4) if accuracy is not None else None,
+        "macro_precision": (
+            round(float(precision[supported].mean()), 4)
+            if supported.any() else None
+        ),
+        "macro_recall": (
+            round(float(recall[supported].mean()), 4)
+            if supported.any() else None
+        ),
+        "macro_f1": (
+            round(float(f1[supported].mean()), 4)
+            if supported.any() else None
+        ),
+        "per_class": per_class,
+        "confusion_matrix": matrix.tolist(),
+    }
+
+
 def train_model(
     manifest_path: str | Path,
     output_path: str | Path,
@@ -376,7 +433,10 @@ def train_model(
         if training:
             random.Random(seed + len(history)).shuffle(shuffled)
         total_loss, batches = 0.0, 0
-        counts = {task: [0, 0] for task in (*TASKS, "iqa")}
+        confusion = {
+            task: np.zeros((max(1, len(vocab[task])), max(1, len(vocab[task]))), dtype=np.int64)
+            for task in (*TASKS, "iqa")
+        }
         pitch_abs_error, pitch_value_count = 0.0, 0
         for start in range(0, len(shuffled), batch_size):
             batch_ids = shuffled[start:start + batch_size]
@@ -391,8 +451,13 @@ def train_model(
                         logits = predictions[task].reshape(-1, predictions[task].shape[-1])
                         losses.append(loss_fn(logits, expected.reshape(-1)))
                         guess = predictions[task].argmax(dim=-1)
-                        counts[task][0] += int(((guess == expected) & valid).sum().item())
-                        counts[task][1] += int(valid.sum().item())
+                        class_count = predictions[task].shape[-1]
+                        encoded = (
+                            expected[valid] * class_count + guess[valid]
+                        ).detach().cpu().numpy()
+                        confusion[task] += np.bincount(
+                            encoded, minlength=class_count * class_count
+                        ).reshape(class_count, class_count)
                 valid_pitch = torch.isfinite(pitch_target)
                 if torch.any(valid_pitch):
                     pitch_prediction = predictions["pitch_midi"]
@@ -407,8 +472,13 @@ def train_model(
                 if torch.any(valid_iqa):
                     losses.append(loss_fn(predictions["iqa"], rhythm))
                     guess = predictions["iqa"].argmax(dim=-1)
-                    counts["iqa"][0] += int(((guess == rhythm) & valid_iqa).sum().item())
-                    counts["iqa"][1] += int(valid_iqa.sum().item())
+                    class_count = predictions["iqa"].shape[-1]
+                    encoded = (
+                        rhythm[valid_iqa] * class_count + guess[valid_iqa]
+                    ).detach().cpu().numpy()
+                    confusion["iqa"] += np.bincount(
+                        encoded, minlength=class_count * class_count
+                    ).reshape(class_count, class_count)
                 if not losses:
                     raise ValueError("No supervised labels found in this batch.")
                 loss = torch.stack(losses).sum()
@@ -420,8 +490,8 @@ def train_model(
             total_loss += float(loss.detach().cpu())
             batches += 1
         scores = {
-            task: (round(correct / total, 4) if total else None)
-            for task, (correct, total) in counts.items()
+            task: _classification_metrics(confusion[task], vocab[task])
+            for task in (*TASKS, "iqa")
         }
         scores["pitch_cents_mae"] = (
             round(100.0 * pitch_abs_error / pitch_value_count, 2)
