@@ -118,6 +118,8 @@ def _run_features(args) -> int:
         from midi_transformer.audio_analysis import extract_sequence_features
 
         output = Path(args.output).expanduser()
+        if output.suffix.lower() != ".npy":
+            raise ValueError("Feature output must use the .npy extension.")
         features = extract_sequence_features(args.input)
         output.parent.mkdir(parents=True, exist_ok=True)
         np.save(output, features)
