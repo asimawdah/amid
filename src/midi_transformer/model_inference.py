@@ -61,7 +61,7 @@ def analyze_with_trained_model(
         checkpoint = torch.load(model_file, map_location="cpu", weights_only=True)
     except TypeError:
         checkpoint = torch.load(model_file, map_location="cpu")
-    if checkpoint.get("architecture") != "amid-arabic-sequence-v1":
+    if checkpoint.get("architecture") != "amid-arabic-sequence-v2":
         raise ValueError("Unsupported AMID Arabic model checkpoint architecture.")
 
     from midi_transformer.arabic_model import ArabicSequenceModel
