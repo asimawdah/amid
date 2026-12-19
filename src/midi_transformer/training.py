@@ -374,6 +374,45 @@ def _classification_metrics(
     }
 
 
+def _split_group_indices(
+    group_ids: list[str],
+    *,
+    validation_fraction: float = 0.2,
+    test_fraction: float = 0.15,
+    seed: int = 42,
+) -> tuple[list[int], list[int], list[int]]:
+    """Create mutually exclusive train/validation/test splits by performer/session."""
+    if not 0.05 <= validation_fraction < 0.5:
+        raise ValueError("validation_fraction must be in [0.05, 0.5).")
+    if not 0.05 <= test_fraction < 0.5:
+        raise ValueError("test_fraction must be in [0.05, 0.5).")
+    if validation_fraction + test_fraction >= 0.8:
+        raise ValueError("validation_fraction + test_fraction must be below 0.8.")
+
+    groups = sorted(set(group_ids))
+    if len(groups) < 3:
+        raise ValueError(
+            "At least three independent performer/session groups are required "
+            "for train/validation/test evaluation."
+        )
+    random.Random(seed).shuffle(groups)
+    test_count = max(1, round(len(groups) * test_fraction))
+    validation_count = max(1, round(len(groups) * validation_fraction))
+    if test_count + validation_count >= len(groups):
+        raise ValueError(
+            "Not enough independent groups for non-empty train/validation/test splits. "
+            "Add recordings from more performers/sessions or reduce the holdout fractions."
+        )
+    test_groups = set(groups[:test_count])
+    validation_groups = set(groups[test_count:test_count + validation_count])
+    train_groups = set(groups[test_count + validation_count:])
+
+    train_indices = [i for i, group in enumerate(group_ids) if group in train_groups]
+    validation_indices = [i for i, group in enumerate(group_ids) if group in validation_groups]
+    test_indices = [i for i, group in enumerate(group_ids) if group in test_groups]
+    return train_indices, validation_indices, test_indices
+
+
 def train_model(
     manifest_path: str | Path,
     output_path: str | Path,
@@ -382,11 +421,12 @@ def train_model(
     batch_size: int = 4,
     learning_rate: float = 1e-3,
     validation_fraction: float = 0.2,
+    test_fraction: float = 0.15,
     seed: int = 42,
     hidden_channels: int = 128,
     commercial_use: bool = False,
 ) -> dict[str, Any]:
-    """Train a temporal maqam/jins/ornament/iqa' model from annotated recordings."""
+    """Train a v5 Arabic model and report one untouched group-disjoint test split."""
     try:
         import torch
         from torch import nn
@@ -403,8 +443,10 @@ def train_model(
     manifest, rows = _read_manifest(manifest_path)
     annotations = [_read_annotation(row["_annotation_path"]) for row in rows]
     report = validate_training_manifest(manifest, commercial_use=commercial_use)
-    if report["independent_groups"] < 2:
-        raise ValueError("At least two independent group_id values are needed for validation.")
+    if report["independent_groups"] < 3:
+        raise ValueError(
+            "At least three independent group_id values are needed for train/validation/test."
+        )
 
     features = [np.asarray(np.load(row["_feature_path"]), dtype=np.float32) for row in rows]
     feature_dim = int(features[0].shape[1])
@@ -414,24 +456,23 @@ def train_model(
         if not np.isfinite(array).all():
             raise ValueError(f"Non-finite audio features in recording {index}.")
 
-    # Split by source/performance group before building any label vocabulary.
-    # Validation labels must never leak into the model's output classes.
+    # Split at performer/session level before building the vocabulary.
+    # Validation selects the checkpoint; test is not used until the final report.
     group_ids = [
         row.get("group_id") or row.get("recording_id") or Path(row["_feature_path"]).stem
         for row in rows
     ]
-    unique_groups = sorted(set(group_ids))
-    rng = random.Random(seed)
-    rng.shuffle(unique_groups)
-    val_count = max(1, round(len(unique_groups) * validation_fraction))
-    validation_groups = set(unique_groups[:val_count])
-    train_ids = [i for i, group in enumerate(group_ids) if group not in validation_groups]
-    val_ids = [i for i, group in enumerate(group_ids) if group in validation_groups]
-    if not train_ids or not val_ids:
-        raise ValueError("Could not create non-empty group-disjoint train and validation sets.")
-
+    train_ids, val_ids, test_ids = _split_group_indices(
+        group_ids,
+        validation_fraction=validation_fraction,
+        test_fraction=test_fraction,
+        seed=seed,
+    )
     vocab, unseen_validation_labels = _training_vocabulary(
         annotations, train_ids, val_ids
+    )
+    _, unseen_test_labels = _training_vocabulary(
+        annotations, train_ids, test_ids
     )
 
     feature_configs = {
@@ -644,6 +685,17 @@ def train_model(
                 for key, value in model.state_dict().items()
             }
 
+    # Restore the best validation-selected weights before the final untouched test.
+    if best_weights is None:
+        raise RuntimeError("Training did not produce a valid checkpoint.")
+    model.load_state_dict(best_weights)
+    try:
+        test_loss, test_metrics = run_epoch(test_ids, False)
+    except ValueError as exc:
+        if "no usable supervised annotations" not in str(exc):
+            raise
+        test_loss, test_metrics = None, None
+
     destination = Path(output_path).expanduser()
     destination.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
@@ -660,9 +712,14 @@ def train_model(
             "percussion_supervised": percussion_supervised,
             "state_dict": best_weights,
             "best_validation_loss": best_validation_loss,
+            "test_loss": round(test_loss, 5) if test_loss is not None else None,
+            "test_metrics": test_metrics,
+            "unseen_test_labels": unseen_test_labels,
             "history": history,
             "train_recordings": len(train_ids),
             "validation_recordings": len(val_ids),
+            "test_recordings": len(test_ids),
+            "test_groups": sorted(set(group_ids[i] for i in test_ids)),
             "feature_config": {
                 "sample_rate": sample_rate,
                 "hop_length": hop_length,
@@ -677,9 +734,13 @@ def train_model(
         "device": str(device),
         "train_recordings": len(train_ids),
         "validation_recordings": len(val_ids),
+        "test_recordings": len(test_ids),
+        "test_loss": round(test_loss, 5) if test_loss is not None else None,
+        "test_metrics": test_metrics,
         "best_validation_loss": round(best_validation_loss, 5),
         "history": history,
         "labels": vocab,
         "unseen_validation_labels": unseen_validation_labels,
+        "unseen_test_labels": unseen_test_labels,
         "provenance": report["provenance"],
     }
