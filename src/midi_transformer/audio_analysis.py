@@ -70,14 +70,23 @@ def rank_iqa_templates(
         if cycles < 1:
             continue
         best = 0.0
-        # Small phase search makes estimates less sensitive to beat-tracker offset.
-        for phase in np.linspace(-0.2, 0.2, 9) * beat_period:
+        # Beat tracking usually identifies pulses, not the true downbeat. Search
+        # every half-beat phase within the full cycle, then compare only complete
+        # cycles so no edge samples are repeated by np.interp's endpoint clamp.
+        step_seconds = beat_period / 2.0
+        last_template_offset = (len(template) - 1) * step_seconds
+        for phase_step in range(len(template)):
+            phase = phase_step * step_seconds
+            latest_cycle_origin = float(times[-1]) - phase - last_template_offset
+            if latest_cycle_origin < cycle_origin:
+                continue
+            phase_cycles = int((latest_cycle_origin - cycle_origin) // cycle_seconds) + 1
             observed = []
             expected = []
-            for cycle in range(cycles):
-                origin = cycle_origin + cycle * cycle_seconds + phase
+            for cycle in range(phase_cycles):
+                origin = cycle_origin + phase + cycle * cycle_seconds
                 for index, weight in enumerate(template):
-                    instant = origin + index * beat_period / 2.0
+                    instant = origin + index * step_seconds
                     observed.append(float(np.interp(instant, times, signal)))
                     expected.append(float(weight))
             x = np.asarray(observed)
