@@ -58,21 +58,181 @@ def _modulation_label(event: dict[str, Any]) -> str | None:
 
 
 def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
+    """Collect labels from one annotation without inventing unobserved classes."""
     labels = {task: set() for task in (*TASKS, "iqa")}
     for task in ("maqam", "jins", "iqa"):
         if annotation.get(task):
             labels[task].add(str(annotation[task]))
-    for segment in annotation.get("segments", []):
+
+    segments = annotation.get("segments", [])
+    for segment in segments:
         for task in ("maqam", "jins"):
             if segment.get(task):
                 labels[task].add(str(segment[task]))
         for ornament in segment.get("ornaments", []):
             labels["ornament"].add(str(ornament))
+
     for event in annotation.get("ornaments", []):
         if event.get("type"):
             labels["ornament"].add(str(event["type"]))
 
+    modulation_events = list(annotation.get("modulations", []))
+    for segment in segments:
+        modulation_events.extend(segment.get("modulations", []))
+    for event in modulation_events:
+        label = _modulation_label(event)
+        if label:
+            labels["modulation"].add(label)
+
     percussion_events = annotation.get("percussion_events", [])
+    for event in percussion_events:
+        label = event.get("type") or event.get("stroke")
+        if label:
+            labels["percussion"].add(str(label).strip().lower())
+    if annotation.get("percussion_annotations_complete") is True:
+        labels["percussion"].add(PERCUSSION_SILENCE)
+
+    return labels
+
+
+def _training_vocabulary(
+    annotations: list[dict[str, Any]],
+    train_indices: list[int],
+    validation_indices: list[int],
+) -> tuple[dict[str, dict[str, int]], dict[str, list[str]]]:
+    """Build output classes from training recordings only."""
+    collected = {task: set() for task in (*TASKS, "iqa")}
+    for index in train_indices:
+        for task, values in _collect_labels(annotations[index]).items():
+            collected[task].update(values)
+    if len(collected["maqam"]) < 2:
+        raise ValueError(
+            "The training split needs at least two distinct maqam labels. "
+            "Add more independent performances or adjust validation_fraction/seed."
+        )
+    vocabulary = {
+        task: {label: number for number, label in enumerate(sorted(values))}
+        for task, values in collected.items()
+    }
+
+    validation_labels = {task: set() for task in (*TASKS, "iqa")}
+    for index in validation_indices:
+        for task, values in _collect_labels(annotations[index]).items():
+            validation_labels[task].update(values)
+    unseen = {
+        task: sorted(values - set(vocabulary[task]))
+        for task, values in validation_labels.items()
+        if values - set(vocabulary[task])
+    }
+    return vocabulary, unseen
+
+
+def validate_training_manifest(
+    path: str | Path,
+    *,
+    commercial_use: bool = False,
+) -> dict[str, Any]:
+    """Validate features, labels, group splits and declared source rights."""
+    from midi_transformer.corpus import validate_corpus_manifest
+
+    provenance = validate_corpus_manifest(path, commercial_use=commercial_use)
+    _, rows = _read_manifest(path)
+    feature_dim = None
+    labels = {task: set() for task in (*TASKS, "iqa")}
+    groups = set()
+    for number, row in enumerate(rows, start=2):
+        features = np.load(row["_feature_path"], mmap_mode="r")
+        if features.ndim != 2 or not features.shape[0] or not features.shape[1]:
+            raise ValueError(f"Row {number}: features must be [frames, feature_dim].")
+        if feature_dim is None:
+            feature_dim = int(features.shape[1])
+        elif feature_dim != int(features.shape[1]):
+            raise ValueError("Feature dimensions differ across recordings.")
+        annotation = _read_annotation(row["_annotation_path"])
+        for task, values in _collect_labels(annotation).items():
+            labels[task].update(values)
+        groups.add(
+            row.get("group_id") or row.get("recording_id") or Path(row["_feature_path"]).stem
+        )
+    return {
+        "recordings": len(rows),
+        "feature_dim": feature_dim,
+        "independent_groups": len(groups),
+        "labels": {task: sorted(values) for task, values in labels.items()},
+        "provenance": provenance,
+    }
+
+
+def _make_targets(
+    annotation: dict[str, Any],
+    frames: int,
+    frame_rate: float,
+    vocab: dict[str, dict[str, int]],
+):
+    """Convert reviewed second-based annotations into frame-aligned targets."""
+    if frames < 1 or not np.isfinite(frame_rate) or frame_rate <= 0:
+        raise ValueError("frames and frame_rate must be positive.")
+
+    targets = {
+        task: np.full(frames, IGNORE_INDEX, dtype=np.int64)
+        for task in TASKS
+    }
+    segments = annotation.get("segments", [])
+    # A recording-level label supervises the full clip only when no timestamped
+    # segments exist. With segments, gaps remain genuinely unlabelled.
+    if not segments:
+        for task in ("maqam", "jins"):
+            label = annotation.get(task)
+            if label and str(label) in vocab[task]:
+                targets[task][:] = vocab[task][str(label)]
+
+    for segment in segments:
+        start = max(0, int(float(segment.get("start", 0.0)) * frame_rate))
+        end = min(frames, int(float(segment.get("end", 0.0)) * frame_rate))
+        if end <= start:
+            continue
+        for task in ("maqam", "jins"):
+            label = segment.get(task)
+            if label and str(label) in vocab[task]:
+                targets[task][start:end] = vocab[task][str(label)]
+        for label in segment.get("ornaments", []):
+            if str(label) in vocab["ornament"]:
+                targets["ornament"][start:end] = vocab["ornament"][str(label)]
+
+    for event in annotation.get("ornaments", []):
+        label = str(event.get("type", ""))
+        if label not in vocab["ornament"]:
+            continue
+        start = max(0, int(float(event.get("start", 0.0)) * frame_rate))
+        end = min(frames, int(float(event.get("end", 0.0)) * frame_rate))
+        if end > start:
+            targets["ornament"][start:end] = vocab["ornament"][label]
+
+    modulation_events = list(annotation.get("modulations", []))
+    for segment in segments:
+        modulation_events.extend(segment.get("modulations", []))
+    for event in modulation_events:
+        label = _modulation_label(event)
+        if not label or label not in vocab["modulation"]:
+            continue
+        start_time = float(event.get("start", event.get("time", 0.0)))
+        end_time = float(event.get("end", start_time + 1.0 / frame_rate))
+        if not np.isfinite(start_time) or not np.isfinite(end_time) or start_time < 0 or end_time <= start_time:
+            raise ValueError("Modulation event times must be finite, non-negative and end after start.")
+        start = int(start_time * frame_rate)
+        if start >= frames:
+            raise ValueError("Modulation event starts outside the recording.")
+        end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
+        targets["modulation"][start:end] = vocab["modulation"][label]
+
+    # Partial percussion annotations supply positive examples only; every
+    # unreviewed frame remains IGNORE_INDEX instead of being called silence.
+    percussion_events = annotation.get("percussion_events", [])
+    if (
+        annotation.get("percussion_annotations_complete") is True
+        and PERCUSSION_SILENCE in vocab["percussion"]
+    ):
+        targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
     for event in percussion_events:
         label = str(event.get("type") or event.get("stroke") or "").strip().lower()
         if not label or label not in vocab["percussion"]:
@@ -93,14 +253,16 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
             or start_time < 0
             or end_time <= start_time
         ):
-            raise ValueError("Percussion event times must be finite, non-negative and end after start.")
-        start = max(0, int(start_time * frame_rate))
+            raise ValueError(
+                "Percussion event times must be finite, non-negative and end after start."
+            )
+        start = int(start_time * frame_rate)
+        if start >= frames:
+            raise ValueError("Percussion event starts outside the recording.")
         end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
-        if start < frames and end > start:
-            targets["percussion"][start:end] = vocab["percussion"][label]
+        targets["percussion"][start:end] = vocab["percussion"][label]
 
-    # Beat/downbeat negatives are valid only when the annotator explicitly
-    # confirms the timing annotation covers the entire recording.
+    # Timing negatives are valid only when the complete recording was annotated.
     beat_target = np.full(frames, np.nan, dtype=np.float32)
     downbeat_target = np.full(frames, np.nan, dtype=np.float32)
     if annotation.get("rhythm_annotations_complete") is True:
@@ -111,6 +273,8 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
 
         def mark_timestamps(key: str) -> np.ndarray:
             values = [float(value) for value in annotation[key]]
+            if not values:
+                raise ValueError(f"{key} must contain at least one timestamp.")
             if any(not np.isfinite(value) or value < 0 for value in values):
                 raise ValueError(f"{key} must contain finite non-negative timestamps.")
             if any(values[index] >= values[index + 1] for index in range(len(values) - 1)):
@@ -120,25 +284,23 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
                 center = int(round(timestamp * frame_rate))
                 if center >= frames:
                     raise ValueError(f"{key} timestamp {timestamp} exceeds recording duration.")
-                # Small tolerance accommodates annotator/audio-frame alignment.
                 target[max(0, center - 1):min(frames, center + 2)] = 1.0
             return target
 
-        if not annotation["beat_times"] or not annotation["downbeat_times"]:
-            raise ValueError("Complete rhythm annotations must contain beats and downbeats.")
+        beat_times = annotation["beat_times"]
+        downbeat_times = annotation["downbeat_times"]
         beat_target = mark_timestamps("beat_times")
         downbeat_target = mark_timestamps("downbeat_times")
-        beat_centers = np.asarray(annotation["beat_times"], dtype=np.float64)
-        for downbeat in annotation["downbeat_times"]:
-            if not len(beat_centers) or np.min(np.abs(beat_centers - float(downbeat))) > 0.08:
+        beat_centers = np.asarray(beat_times, dtype=np.float64)
+        for downbeat in downbeat_times:
+            if np.min(np.abs(beat_centers - float(downbeat))) > 0.08:
                 raise ValueError("Every downbeat must correspond to a beat within 80 ms.")
 
     iqa_label = annotation.get("iqa")
     iqa_target = vocab["iqa"].get(str(iqa_label), IGNORE_INDEX) if iqa_label else IGNORE_INDEX
 
     # A monophonic lead line is normalized to MIDI semitone units for stable
-    # regression (MIDI cents / 100). Interpolate only inside
-    # the explicitly annotated contour; never invent labels outside it.
+    # regression (midi cents / 100). Interpolate only inside reviewed points.
     pitch_cents = np.full(frames, np.nan, dtype=np.float32)
     contour = annotation.get("pitch_contour", [])
     points = sorted(
