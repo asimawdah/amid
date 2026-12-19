@@ -14,7 +14,7 @@ The project is an extensible research/engineering system, not a claim of perfect
 - Optional Western drum transcription through DrumScript or the built-in DSP baseline.
 - Approximate Arabic percussion event mapping for dum, tak, slap, riq and shaker.
 - CQT feature extraction at 36 bins per octave for microtonal model research.
-- An optional temporal multi-task neural architecture for frame-wise maqam, jins, explicit maqam/jins transitions, ornaments and quarter-tone lead-pitch contours, plus recording-level iqa'.
+- An optional temporal multi-task neural architecture for frame-wise maqam, jins, explicit maqam/jins transitions, ornaments, microtonal lead-pitch contour, percussion strokes, beat/downbeat timing and clip-level iqa'.
 - Dataset catalog with known contents, limitations and license/use restrictions.
 
 ## Installation
@@ -111,7 +111,9 @@ The included temporal neural model has separate heads for:
 - explicit, timestamped maqam/jins transition classes;
 - frame-wise ornaments;
 - continuous lead-melody pitch contour in MIDI cents;
-- clip-level iqa'. The current training checkpoint is v4; labels are built from training performers/sessions only, and validation-only labels are reported without leaking into the model.
+- frame-wise percussion stroke labels;
+- beat and downbeat timing;
+- clip-level iqa'. The current training checkpoint is v5; labels are built from training performers/sessions only, and validation-only labels are reported without leaking into the model.
 
 Extract features from an audio file for which you have training rights:
 
@@ -180,7 +182,7 @@ amid --version
 - Basic Pitch is a general-purpose transcription model, not an Arabic-instrument model. Demucs separation helps but cannot perfectly isolate instruments.
 - The automatic iqa' analysis is a tempo/onset-template baseline; similar cycles and syncopation can confuse it.
 - Arabic drum labels are approximate and not learned from a specialist percussion corpus.
-- The temporal Arabic network is an architecture and training pipeline, not a pretrained or validated universal model. It now refuses to train from manifests that omit explicit source/license/right fields.
+- The temporal Arabic network is an architecture and training pipeline, not a pretrained or validated universal model. Its v5 heads support percussion strokes and beat/downbeat positions only when specialist annotations are complete and supplied. It now refuses to train from manifests that omit explicit source/license/right fields.
 - Existing open Arabic maqam corpora largely provide recording-level labels or derived pitch features. Timestamped jins, modulation, ornaments and microtonal performance ground truth still require a curated expert-annotated corpus.
 - Data access and reuse rights differ by dataset and source recording. Non-commercial source data must not silently be turned into an unrestricted commercial model.
 
