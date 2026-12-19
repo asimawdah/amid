@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 
-TASKS = ("maqam", "jins", "ornament")
+TASKS = ("maqam", "jins", "ornament", "modulation")
 IGNORE_INDEX = -100
 
 
@@ -43,6 +43,19 @@ def _read_annotation(path: str) -> dict[str, Any]:
     return value
 
 
+def _modulation_label(event: dict[str, Any]) -> str | None:
+    source = event.get("from_maqam", event.get("source_maqam", event.get("from")))
+    target = event.get("to_maqam", event.get("target_maqam", event.get("to")))
+    if source and target:
+        return f"{source}->{target}"
+    source_jins = event.get("from_jins", event.get("source_jins"))
+    target_jins = event.get("to_jins", event.get("target_jins"))
+    if source_jins and target_jins:
+        return f"jins:{source_jins}->{target_jins}"
+    label = event.get("type") or event.get("label")
+    return str(label) if label else None
+
+
 def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
     labels = {task: set() for task in (*TASKS, "iqa")}
     for task in ("maqam", "jins", "iqa"):
@@ -57,6 +70,13 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
     for event in annotation.get("ornaments", []):
         if event.get("type"):
             labels["ornament"].add(str(event["type"]))
+    modulation_events = list(annotation.get("modulations", []))
+    for segment in annotation.get("segments", []):
+        modulation_events.extend(segment.get("modulations", []))
+    for event in modulation_events:
+        label = _modulation_label(event)
+        if label:
+            labels["modulation"].add(label)
     return labels
 
 
@@ -128,6 +148,20 @@ def _make_targets(
         end = min(frames, int(float(event.get("end", 0.0)) * frame_rate))
         if end > start:
             targets["ornament"][start:end] = vocab["ornament"][label]
+
+    modulation_events = list(annotation.get("modulations", []))
+    for segment in segments:
+        modulation_events.extend(segment.get("modulations", []))
+    for event in modulation_events:
+        label = _modulation_label(event)
+        if not label or label not in vocab["modulation"]:
+            continue
+        start_time = float(event.get("start", event.get("time", 0.0)))
+        end_time = float(event.get("end", start_time + 1.0 / frame_rate))
+        start = max(0, int(start_time * frame_rate))
+        end = min(frames, max(start + 1, int(end_time * frame_rate)))
+        if start < frames and end > start:
+            targets["modulation"][start:end] = vocab["modulation"][label]
 
     iqa_label = annotation.get("iqa")
     iqa_target = vocab["iqa"].get(str(iqa_label), IGNORE_INDEX) if iqa_label else IGNORE_INDEX
@@ -241,6 +275,7 @@ def train_model(
         maqam_classes=len(vocab["maqam"]),
         jins_classes=len(vocab["jins"]),
         ornament_classes=len(vocab["ornament"]),
+        modulation_classes=len(vocab["modulation"]),
         iqa_classes=len(vocab["iqa"]),
         hidden_channels=hidden_channels,
     ).to(device)
