@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 from midi_transformer import __version__
 from midi_transformer.maqam import SCALES
@@ -13,37 +15,26 @@ from midi_transformer.transcriber import transcribe_audio
 def _build_convert_parser(subparsers):
     parser = subparsers.add_parser(
         "convert",
-        help="Convert an audio recording into an editable MIDI file.",
+        help="Convert audio to editable MIDI and analyze maqam/rhythm by default.",
     )
-    parser.add_argument("input", help="Input audio file (WAV, MP3, FLAC, and others supported by the backend).")
-    parser.add_argument("output", help="Output Standard MIDI file (.mid).")
+    parser.add_argument("input", help="Input audio file.")
+    parser.add_argument("output", help="Output MIDI file (.mid).")
     parser.add_argument(
-        "--maqam",
-        choices=["auto", *sorted(SCALES)],
-        help="Analyze automatically or constrain notes to a selected maqam/scale.",
+        "--maqam", choices=["auto", *sorted(SCALES)], default="auto",
+        help="Default: automatically estimate maqam while preserving original notes.",
     )
-    parser.add_argument(
-        "--tonic",
-        default="C",
-        help="Tonic note, including quarter-tone spellings such as E-half-flat.",
-    )
+    parser.add_argument("--tonic", default="C")
     parser.add_argument("--minimum-note-length", type=float, default=80.0, metavar="MS")
     parser.add_argument("--onset-threshold", type=float, default=0.5)
     parser.add_argument("--frame-threshold", type=float, default=0.3)
-    parser.add_argument(
-        "--separate",
-        action="store_true",
-        help="Separate vocals, bass, drums and accompaniment before transcription (requires Demucs).",
-    )
-    parser.add_argument(
-        "--drums",
-        action="store_true",
-        help="Transcribe percussion into a separate MIDI drum track (best with --separate).",
-    )
+    parser.add_argument("--separate", action="store_true", help="Run Demucs source separation first.")
+    parser.add_argument("--drums", action="store_true", help="Add a percussion MIDI track.")
     parser.add_argument("--drum-style", choices=["western", "arabic"], default="western")
     parser.add_argument("--drum-engine", choices=["auto", "drumscript", "heuristic"], default="auto")
     parser.add_argument("--demucs-model", default="htdemucs")
     parser.add_argument("--device", help="Demucs device, for example cpu or cuda.")
+    parser.add_argument("--no-auto-analysis", action="store_true", help="Skip the default JSON rhythm/MIDI analysis report.")
+    parser.add_argument("--analysis-report", help="Custom path for the JSON analysis report.")
     parser.add_argument("--force", action="store_true", help="Overwrite the output file.")
     parser.set_defaults(handler=_run_convert)
     return parser
@@ -66,16 +57,17 @@ def _run_convert(args) -> int:
             demucs_model=args.demucs_model,
             separation_device=args.device,
             drum_engine=args.drum_engine,
+            auto_analysis=not args.no_auto_analysis,
+            analysis_report_path=args.analysis_report,
         )
-    except (FileNotFoundError, FileExistsError, ValueError, RuntimeError) as exc:
+    except (FileNotFoundError, FileExistsError, ValueError, RuntimeError, OSError) as exc:
         print(f"amid: error: {exc}", file=sys.stderr)
         return 1
-
     print(f"Created MIDI: {output}")
     return 0
 
 
-def _run_analyze(args) -> int:
+def _run_analyze_midi(args) -> int:
     try:
         import pretty_midi
         from midi_transformer.maqam_analysis import analyze_midi_data
@@ -85,21 +77,112 @@ def _run_analyze(args) -> int:
     except (ImportError, OSError, ValueError) as exc:
         print(f"amid: error: {exc}", file=sys.stderr)
         return 1
-
     print("Likely maqam / scale matches (heuristic ranking):")
     for index, candidate in enumerate(candidates, start=1):
         print(
             f"{index:>2}. {candidate.name:<14} {candidate.tonic:<16} "
             f"fit={candidate.score:.1%}  family={candidate.family}"
         )
-    print("These are candidate matches, not a definitive musicological identification.")
+    print("Candidates are not definitive musicological identifications.")
+    return 0
+
+
+def _run_analyze_audio(args) -> int:
+    try:
+        from midi_transformer.audio_analysis import analyze_audio_file, write_analysis_report
+        report = analyze_audio_file(args.input)
+        if args.output:
+            write_analysis_report(report, args.output)
+        print(f"Tempo: {report['tempo_bpm']} BPM")
+        print("Iqa' candidates:")
+        for candidate in report["iqa_candidates"]:
+            print(f"  {candidate['name']}: similarity {candidate['score']:.1%}")
+        if args.output:
+            print(f"Report: {args.output}")
+        else:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+    except (ImportError, FileNotFoundError, RuntimeError, ValueError, OSError) as exc:
+        print(f"amid: error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run_features(args) -> int:
+    try:
+        import numpy as np
+        from midi_transformer.audio_analysis import extract_sequence_features
+
+        output = Path(args.output).expanduser()
+        features = extract_sequence_features(args.input)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        np.save(output, features)
+        annotation_path = Path(args.annotation_output).expanduser() if args.annotation_output else output.with_suffix(".json")
+        annotation_path.parent.mkdir(parents=True, exist_ok=True)
+        template = {
+            "sample_rate": 22050,
+            "hop_length": 512,
+            "maqam": None,
+            "jins": None,
+            "iqa": None,
+            "segments": [],
+            "ornaments": [],
+            "provenance": {
+                "audio_source": str(Path(args.input).expanduser()),
+                "rights_status": "RECORD_AND_VERIFY_BEFORE_TRAINING",
+                "annotator_ids": [],
+                "annotation_notes": "",
+            },
+        }
+        annotation_path.write_text(
+            json.dumps(template, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(f"Features: {output} shape={features.shape}")
+        print(f"Annotation template: {annotation_path}")
+    except (ImportError, FileNotFoundError, RuntimeError, ValueError, OSError) as exc:
+        print(f"amid: error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run_train(args) -> int:
+    try:
+        from midi_transformer.training import train_model, validate_training_manifest
+
+        validation = validate_training_manifest(args.manifest)
+        print(
+            f"Validated {validation['recordings']} recordings, "
+            f"{validation['independent_groups']} independent groups, "
+            f"{validation['feature_dim']} features."
+        )
+        result = train_model(
+            args.manifest,
+            args.output,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            learning_rate=args.learning_rate,
+            validation_fraction=args.validation_fraction,
+            seed=args.seed,
+        )
+        print(f"Saved model: {result['model_path']}")
+        print(f"Device: {result['device']}")
+        print(f"Best validation loss: {result['best_validation_loss']}")
+        print(json.dumps(result["history"][-1], ensure_ascii=False, indent=2))
+    except (ImportError, FileNotFoundError, RuntimeError, ValueError, OSError) as exc:
+        print(f"amid: error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run_datasets(_args) -> int:
+    from midi_transformer.datasets import format_dataset_catalog
+    print(format_dataset_catalog())
     return 0
 
 
 def _run_separate(args) -> int:
     try:
         from midi_transformer.separation import separate_audio
-
         stems = separate_audio(
             args.input,
             args.output_dir,
@@ -110,7 +193,6 @@ def _run_separate(args) -> int:
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"amid: error: {exc}", file=sys.stderr)
         return 1
-
     for name, path in stems.items():
         print(f"{name}: {path}")
     return 0
@@ -126,22 +208,46 @@ def _run_maqamat(_args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="amid",
-        description="AMID — audio-to-MIDI transcription with Arabic maqam support.",
+        description="AMID — audio-to-MIDI transcription and Arabic music analysis.",
         epilog=(
             "Quick start: amid song.mp3 song.mid\n"
-            "Full workflow: amid convert song.mp3 song.mid --separate --drums --drum-style arabic"
+            "Training workflow: amid features recording.wav --output features/recording.npy\n"
+            "                 amid train --manifest manifest.csv --output models/arabic.pt"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
-
     _build_convert_parser(subparsers)
 
-    analyze = subparsers.add_parser("analyze", help="Rank likely maqam and key templates from a MIDI file.")
-    analyze.add_argument("input", help="Input MIDI file.")
-    analyze.add_argument("--top", type=int, default=5)
-    analyze.set_defaults(handler=_run_analyze)
+    midi_analysis = subparsers.add_parser("analyze", help="Analyze likely maqamat from a MIDI file.")
+    midi_analysis.add_argument("input", help="Input MIDI file.")
+    midi_analysis.add_argument("--top", type=int, default=5)
+    midi_analysis.set_defaults(handler=_run_analyze_midi)
+
+    audio_analysis = subparsers.add_parser("analyze-audio", help="Estimate tempo, beat grid and iqa' from audio.")
+    audio_analysis.add_argument("input", help="Input audio file.")
+    audio_analysis.add_argument("--output", help="Optional JSON report path.")
+    audio_analysis.set_defaults(handler=_run_analyze_audio)
+
+    features = subparsers.add_parser("features", help="Extract microtonal CQT features and annotation template.")
+    features.add_argument("input", help="Permission-cleared source recording.")
+    features.add_argument("--output", required=True, help="Output .npy feature matrix.")
+    features.add_argument("--annotation-output", help="Optional output annotation JSON template.")
+    features.set_defaults(handler=_run_features)
+
+    train = subparsers.add_parser("train", help="Train the temporal Arabic maqam/jins/ornament/iqa' model.")
+    train.add_argument("--manifest", required=True, help="CSV manifest with feature_path and annotation_path.")
+    train.add_argument("--output", default="models/arabic-sequence.pt")
+    train.add_argument("--epochs", type=int, default=30)
+    train.add_argument("--batch-size", type=int, default=4)
+    train.add_argument("--learning-rate", type=float, default=1e-3)
+    train.add_argument("--validation-fraction", type=float, default=0.2)
+    train.add_argument("--seed", type=int, default=42)
+    train.set_defaults(handler=_run_train)
+
+    datasets = subparsers.add_parser("datasets", help="List known Arabic music datasets and their licenses.")
+    datasets.set_defaults(handler=_run_datasets)
 
     separate = subparsers.add_parser("separate", help="Separate a recording into audio stems.")
     separate.add_argument("input", help="Input audio file.")
@@ -151,17 +257,19 @@ def build_parser() -> argparse.ArgumentParser:
     separate.add_argument("--jobs", type=int)
     separate.set_defaults(handler=_run_separate)
 
-    maqamat = subparsers.add_parser("maqamat", help="List built-in maqam and scale profiles.")
+    maqamat = subparsers.add_parser("maqamat", help="List built-in maqam and scale templates.")
     maqamat.set_defaults(handler=_run_maqamat)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
-    commands = {"convert", "analyze", "separate", "maqamat"}
+    commands = {
+        "convert", "analyze", "analyze-audio", "features", "train",
+        "datasets", "separate", "maqamat",
+    }
     if arguments and arguments[0] not in commands and arguments[0] not in {"-h", "--help", "--version"}:
         arguments.insert(0, "convert")
-
     parser = build_parser()
     args = parser.parse_args(arguments)
     if not hasattr(args, "handler"):
