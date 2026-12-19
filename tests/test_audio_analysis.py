@@ -53,3 +53,18 @@ def test_iqa_ranking_searches_full_cycle_phase_not_only_first_beat():
     by_name = {item.name: item for item in result}
 
     assert by_name["Maqsum"].score >= 0.9
+
+
+
+def test_rhythm_ranker_rejects_non_increasing_frame_times():
+    times = np.asarray([0.0, 0.1, 0.1, 0.3])
+    onset = np.asarray([0.0, 1.0, 0.0, 1.0])
+
+    import pytest
+    with pytest.raises(ValueError, match="strictly increasing"):
+        rank_iqa_templates(onset, times, tempo_bpm=120)
+
+
+def test_rhythm_ranker_rejects_empty_result_limit():
+    with pytest.raises(ValueError, match="top_n"):
+        rank_iqa_templates(np.ones(8), np.arange(8) / 10, tempo_bpm=120, top_n=0)
