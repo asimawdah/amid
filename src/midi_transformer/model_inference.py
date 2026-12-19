@@ -46,6 +46,11 @@ def analyze_with_trained_model(
     Only load checkpoints you trust. On current PyTorch versions, loading uses
     weights_only=True so the checkpoint is restricted to tensor/basic objects.
     """
+    if chunk_frames < 1:
+        raise ValueError("chunk_frames must be positive.")
+    if context_frames < 0:
+        raise ValueError("context_frames cannot be negative.")
+
     try:
         import numpy as np
         import torch
@@ -61,7 +66,7 @@ def analyze_with_trained_model(
         checkpoint = torch.load(model_file, map_location="cpu", weights_only=True)
     except TypeError:
         checkpoint = torch.load(model_file, map_location="cpu")
-    if checkpoint.get("architecture") != "amid-arabic-sequence-v3":
+    if checkpoint.get("architecture") != "amid-arabic-sequence-v4":
         raise ValueError("Unsupported AMID Arabic model checkpoint architecture.")
 
     from midi_transformer.arabic_model import ArabicSequenceModel
@@ -70,6 +75,8 @@ def analyze_with_trained_model(
     config = checkpoint.get("feature_config", {})
     sample_rate = int(config.get("sample_rate", 22050))
     hop_length = int(config.get("hop_length", 512))
+    if sample_rate <= 0 or hop_length <= 0:
+        raise ValueError("Checkpoint sample_rate and hop_length must be positive.")
     features = extract_sequence_features(
         audio_path,
         sample_rate=sample_rate,
