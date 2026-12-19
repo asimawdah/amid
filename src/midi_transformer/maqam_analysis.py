@@ -35,6 +35,12 @@ class MaqamCandidate:
 
 
 def _midi_pitch_distribution(midi_data: Any, bend_range_semitones: float = 2.0):
+    """Integrate each note across its actual pitch-bend curve.
+
+    MIDI pitch bend is stateful: a bend remains active until another bend
+    event arrives. Averaging all bend values in a note erases glissandi and
+    can invent a pitch that was never played.
+    """
     histogram = [0.0] * 24
     count = 0
 
@@ -43,28 +49,58 @@ def _midi_pitch_distribution(midi_data: Any, bend_range_semitones: float = 2.0):
             continue
         bends = sorted(
             getattr(instrument, "pitch_bends", []),
-            key=lambda bend: bend.time,
+            key=lambda bend: float(bend.time),
         )
+        bend_times = [float(bend.time) for bend in bends]
+
         for note in getattr(instrument, "notes", []):
-            duration = max(0.0, float(note.end) - float(note.start))
-            if duration <= 0:
+            start = float(note.start)
+            end = float(note.end)
+            if end <= start:
                 continue
-            active_bends = [
-                bend.pitch for bend in bends
-                if float(note.start) <= float(bend.time) <= float(note.end)
-            ]
-            bend = (
-                sum(active_bends) / len(active_bends)
-                if active_bends else 0.0
+
+            # The most recent bend before note start is still active.
+            bend_index = 0
+            current_bend = 0.0
+            while bend_index < len(bends) and bend_times[bend_index] <= start:
+                current_bend = float(bends[bend_index].pitch)
+                bend_index += 1
+
+            boundaries = [start]
+            while bend_index < len(bends) and bend_times[bend_index] < end:
+                event_time = bend_times[bend_index]
+                if event_time > boundaries[-1]:
+                    boundaries.append(event_time)
+                bend_index += 1
+            boundaries.append(end)
+
+            # Rewind to the first bend event strictly after note start.
+            first_event = 0
+            while first_event < len(bends) and bend_times[first_event] <= start:
+                first_event += 1
+            event_index = first_event
+            current_bend = (
+                float(bends[first_event - 1].pitch)
+                if first_event > 0 else 0.0
             )
-            pitch = float(note.pitch) + bend * bend_range_semitones / 8192.0
-            pitch_class = (round(pitch * 2) % 24)
-            weight = duration * max(1, int(note.velocity)) / 127.0
-            histogram[pitch_class] += weight
+
+            velocity_weight = max(1, int(note.velocity)) / 127.0
+            for left, right in zip(boundaries[:-1], boundaries[1:]):
+                while event_index < len(bends) and bend_times[event_index] <= left:
+                    current_bend = float(bends[event_index].pitch)
+                    event_index += 1
+                interval_duration = max(0.0, right - left)
+                if interval_duration <= 0:
+                    continue
+                pitch = (
+                    float(note.pitch)
+                    + current_bend * bend_range_semitones / 8192.0
+                )
+                pitch_class = round(pitch * 2) % 24
+                histogram[pitch_class] += interval_duration * velocity_weight
             count += 1
 
     return histogram, count
-
 
 def analyze_midi_data(
     midi_data: Any,
