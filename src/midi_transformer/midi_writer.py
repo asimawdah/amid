@@ -29,6 +29,9 @@ def write_midi_with_scale(
     Each distinct pitch-wheel value is assigned its own MIDI channel. This avoids
     changing the tuning of unrelated notes that are sounding at the same time.
     """
+    if not 0 < bend_range_semitones <= 24:
+        raise ValueError("Pitch-bend range must be greater than 0 and at most 24 semitones.")
+
     groups: dict[tuple[int, int], list[tuple[int, float, float, int]]] = defaultdict(list)
 
     for instrument in midi_data.instruments:
@@ -56,6 +59,12 @@ def write_midi_with_scale(
             "maqam quantization."
         )
 
+    bend_semitones = int(bend_range_semitones)
+    bend_cents = round((bend_range_semitones - bend_semitones) * 100)
+    if bend_cents == 100:
+        bend_semitones += 1
+        bend_cents = 0
+
     output = mido.MidiFile(type=1, ticks_per_beat=480)
     tempo_track = mido.MidiTrack()
     tempo_track.append(mido.MetaMessage("track_name", name="Tempo", time=0))
@@ -75,8 +84,8 @@ def write_midi_with_scale(
         absolute_events: list[tuple[int, int, mido.Message]] = [
             (0, -5, mido.Message("control_change", channel=channel, control=101, value=0)),
             (0, -4, mido.Message("control_change", channel=channel, control=100, value=0)),
-            (0, -3, mido.Message("control_change", channel=channel, control=6, value=int(bend_range_semitones))),
-            (0, -2, mido.Message("control_change", channel=channel, control=38, value=0)),
+            (0, -3, mido.Message("control_change", channel=channel, control=6, value=bend_semitones)),
+            (0, -2, mido.Message("control_change", channel=channel, control=38, value=bend_cents)),
             (0, -1, mido.Message("control_change", channel=channel, control=101, value=127)),
             (0, 0, mido.Message("control_change", channel=channel, control=100, value=127)),
             (0, 1, mido.Message("program_change", channel=channel, program=program)),
