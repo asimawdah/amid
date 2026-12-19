@@ -25,3 +25,19 @@ def test_theory_export_can_request_every_tuning_context():
         ["theory", "export", "--include-realizations", "--all-contexts"]
     )
     assert args.all_contexts is True
+
+
+
+def test_train_exposes_strict_commercial_rights_option():
+    args = build_parser().parse_args(
+        ["train", "--manifest", "manifest.csv", "--commercial-use"]
+    )
+    assert args.commercial_use is True
+
+
+def test_validate_corpus_command_is_available():
+    args = build_parser().parse_args(
+        ["validate-corpus", "--manifest", "manifest.csv", "--commercial-use"]
+    )
+    assert args.command == "validate-corpus"
+    assert args.commercial_use is True
