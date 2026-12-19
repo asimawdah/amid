@@ -19,11 +19,13 @@ dependencies = [
 transcription = ["basic-pitch>=0.4.0"]
 separation = ["demucs>=4.1.0"]
 analysis = ["librosa>=0.10.2", "soundfile>=0.12"]
+drums = ["drumscript>=0.4.0"]
 full = [
     "basic-pitch>=0.4.0",
     "demucs>=4.1.0",
     "librosa>=0.10.2",
     "soundfile>=0.12",
+    "drumscript>=0.4.0",
 ]
 dev = ["pytest>=8.0"]
 
