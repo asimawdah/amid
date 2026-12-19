@@ -14,7 +14,7 @@ The project is an extensible research/engineering system, not a claim of perfect
 - Optional Western drum transcription through DrumScript or the built-in DSP baseline.
 - Approximate Arabic percussion event mapping for dum, tak, slap, riq and shaker.
 - CQT feature extraction at 36 bins per octave for microtonal model research.
-- An optional temporal multi-task neural architecture for frame-wise maqam, jins, ornament labels and recording-level iqa'.
+- An optional temporal multi-task neural architecture for frame-wise maqam, jins, explicit maqam/jins transitions, ornaments and quarter-tone lead-pitch contours, plus recording-level iqa'.
 - Dataset catalog with known contents, limitations and license/use restrictions.
 
 ## Installation
@@ -107,9 +107,10 @@ These profiles are pitch-collection approximations. Real maqam performance depen
 ## Arabic model: extract, annotate, train
 
 The included temporal neural model has separate heads for:
-- frame-wise maqam;
-- frame-wise jins;
+- frame-wise maqam and jins;
+- explicit, timestamped maqam/jins transition classes;
 - frame-wise ornaments;
+- continuous lead-melody pitch contour in MIDI cents;
 - clip-level iqa'.
 
 Extract features from an audio file for which you have training rights:
@@ -131,11 +132,12 @@ Train:
 ~~~bash
 amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
 amid song.wav song.mid --arabic-model models/arabic-sequence.pt
+amid theory export --output data/reference/diarmaqar.json
 ~~~
 
 The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package.
 
-See docs/ARABIC_MODEL.md for architecture, annotation schema and evaluation criteria. See docs/DATASETS.md for data resources and licenses.
+See docs/ARABIC_MODEL.md for architecture, annotation schema and evaluation criteria. See docs/DATASETS.md for data resources and licenses. Use `amid theory export` to sync bilingual maqam/jins/tuning/reference metadata from DiArMaqAr. This export is theoretical reference data, not audio training data, and its CC BY-NC-SA 4.0 license is non-commercial/share-alike.
 
 ## Arabic audio and reference resources
 
@@ -159,6 +161,7 @@ amid analyze song.mid --top 8
 amid features song.wav --output features/song.npy
 amid train --manifest manifest.csv --output model.pt
 amid datasets
+amid theory export --output data/reference/diarmaqar.json
 amid maqamat
 amid separate song.mp3 --output-dir stems
 amid --help
