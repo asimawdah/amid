@@ -65,6 +65,7 @@ if nn is not None:
             self.maqam_head = nn.Conv1d(hidden_channels, max(1, maqam_classes), 1)
             self.jins_head = nn.Conv1d(hidden_channels, max(1, jins_classes), 1)
             self.ornament_head = nn.Conv1d(hidden_channels, max(1, ornament_classes), 1)
+            self.pitch_cents_head = nn.Conv1d(hidden_channels, 1, 1)
             self.iqa_head = nn.Linear(hidden_channels, max(1, iqa_classes))
 
         def forward(self, features, lengths=None):
@@ -82,6 +83,7 @@ if nn is not None:
                 "maqam": self.maqam_head(hidden).transpose(1, 2),
                 "jins": self.jins_head(hidden).transpose(1, 2),
                 "ornament": self.ornament_head(hidden).transpose(1, 2),
+                "pitch_cents": self.pitch_cents_head(hidden).squeeze(1),
                 "iqa": self.iqa_head(pooled),
             }
 else:
