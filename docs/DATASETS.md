@@ -57,6 +57,9 @@ Example annotation:
     {"start": 0.0, "end": 12.5, "maqam": "Bayati", "jins": "Bayati"},
     {"start": 12.5, "end": 18.0, "maqam": "Rast", "jins": "Rast"}
   ],
+  "modulations": [
+    {"start": 12.0, "end": 13.0, "from_maqam": "Bayati", "to_maqam": "Rast"}
+  ],
   "ornaments": [
     {"start": 4.2, "end": 4.8, "type": "trill"},
     {"start": 9.1, "end": 9.7, "type": "glissando"}
