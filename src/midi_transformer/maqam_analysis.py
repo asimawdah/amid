@@ -2,13 +2,14 @@
 
 This is a ranking aid, not a trained maqam-recognition model. The score
 compares duration-weighted quarter-tone pitch classes with scale templates.
+"""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from midi_transformer.maqam import SCALES, normalize_tonic, TONIC_TO_QUARTER_TONE
+from midi_transformer.maqam import SCALES
 
 
 PITCH_CLASS_NAMES = (
