@@ -117,7 +117,7 @@ def analyze_with_trained_model(
             local_end = local_start + central_end - central_start
             for task in sequence_chunks:
                 sequence_chunks[task].append(output[task][:, local_start:local_end].cpu())
-            pitch_chunks.append(output["pitch_cents"][:, local_start:local_end].cpu())
+            pitch_chunks.append(output["pitch_midi"][:, local_start:local_end].cpu())
             rhythm_logits.append(output["iqa"].cpu())
             rhythm_weights.append(central_end - central_start)
 
