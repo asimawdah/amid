@@ -214,6 +214,7 @@ def _run_theory_export(args) -> int:
             timeout=args.timeout,
             include_sources=not args.no_sources,
             include_realizations=args.include_realizations,
+            max_contexts=None if args.all_contexts else args.max_contexts,
         )
         output = write_reference_catalog(catalog, args.output)
         print(f"DiArMaqAr catalogue: {output}")
@@ -224,7 +225,7 @@ def _run_theory_export(args) -> int:
         if catalog["errors"]:
             for name, error in catalog["errors"].items():
                 print(f"  warning {name}: {error}", file=sys.stderr)
-        print("License: CC BY-NC-SA 4.0; do not use for unrestricted commercial training.")
+        print("Review the archive's current license and rights before redistribution or commercial training.")
     except (ImportError, RuntimeError, ValueError, OSError) as exc:
         print(f"amid: error: {exc}", file=sys.stderr)
         return 1
@@ -289,7 +290,9 @@ def build_parser() -> argparse.ArgumentParser:
     theory_export.add_argument("--output", default="data/reference/diarmaqar.json")
     theory_export.add_argument("--timeout", type=float, default=30.0)
     theory_export.add_argument("--no-sources", action="store_true")
-    theory_export.add_argument("--include-realizations", action="store_true", help="Also fetch maqamat/ajnas for each tuning-system starting-note context; this makes many additional API requests.")
+    theory_export.add_argument("--include-realizations", action="store_true", help="Fetch maqam/jins realizations by tuning system and starting note.")
+    theory_export.add_argument("--max-contexts", type=int, default=8, help="Maximum tuning/start-note contexts to fetch (default: 8).")
+    theory_export.add_argument("--all-contexts", action="store_true", help="Fetch every tuning/start-note context; may make hundreds of API requests.")
     theory_export.set_defaults(handler=_run_theory_export)
 
     separate = subparsers.add_parser("separate", help="Separate a recording into audio stems.")
