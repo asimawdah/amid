@@ -180,6 +180,12 @@ def transcribe_drum_track(
     if engine not in {"auto", "drumscript", "heuristic"}:
         raise ValueError("engine must be auto, drumscript, or heuristic.")
 
+    if style == "arabic" and engine == "drumscript":
+        raise ValueError(
+            "The DrumScript backend is tuned for conventional drum kits; "
+            "use engine='auto' or 'heuristic' for Arabic percussion mapping."
+        )
+
     if style == "western" and engine in {"auto", "drumscript"}:
         try:
             import drumscript
