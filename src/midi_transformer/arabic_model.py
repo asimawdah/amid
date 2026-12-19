@@ -59,6 +59,7 @@ if nn is not None:
             jins_classes: int,
             ornament_classes: int,
             modulation_classes: int,
+            percussion_classes: int,
             iqa_classes: int,
             hidden_channels: int = 128,
         ):
@@ -78,6 +79,9 @@ if nn is not None:
             self.jins_head = nn.Conv1d(hidden_channels, max(1, jins_classes), 1)
             self.ornament_head = nn.Conv1d(hidden_channels, max(1, ornament_classes), 1)
             self.modulation_head = nn.Conv1d(hidden_channels, max(1, modulation_classes), 1)
+            self.percussion_head = nn.Conv1d(hidden_channels, max(1, percussion_classes), 1)
+            self.beat_head = nn.Conv1d(hidden_channels, 1, 1)
+            self.downbeat_head = nn.Conv1d(hidden_channels, 1, 1)
             self.pitch_midi_head = nn.Conv1d(hidden_channels, 1, 1)
             self.iqa_head = nn.Linear(hidden_channels, max(1, iqa_classes))
 
@@ -103,6 +107,9 @@ if nn is not None:
                 "jins": self.jins_head(hidden).transpose(1, 2),
                 "ornament": self.ornament_head(hidden).transpose(1, 2),
                 "modulation": self.modulation_head(hidden).transpose(1, 2),
+                "percussion": self.percussion_head(hidden).transpose(1, 2),
+                "beat": self.beat_head(hidden).squeeze(1),
+                "downbeat": self.downbeat_head(hidden).squeeze(1),
                 "pitch_midi": self.pitch_midi_head(hidden).squeeze(1),
                 "iqa": self.iqa_head(pooled),
             }
