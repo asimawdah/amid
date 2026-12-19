@@ -133,6 +133,8 @@ Train:
 amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
 amid song.wav song.mid --arabic-model models/arabic-sequence.pt
 amid theory export --output data/reference/diarmaqar.json
+# Optional, more complete export for every tuning-system starting-note context:
+amid theory export --include-realizations --output data/reference/diarmaqar-full.json
 ~~~
 
 The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package.
@@ -147,6 +149,9 @@ AMID documents these sources rather than mirroring copyrighted music:
 - ORD-CC32: historical maqam/iqa' metadata and derived pitch features.
 - Arab-Andalusian Music Corpus: audio and MusicXML scores in a specific Maghrebi-Andalusian tradition.
 - DiArMaqAr: structured maqam, jins, tuning and modulation references.
+- Maqam-478: 478 Quranic vocal-recitation samples across eight maqams, accessible under an author licensing agreement.
+- Maqamat.dev: linked Quranic recitation recordings with per-asset licenses.
+- OTMM: 1,000 Ottoman-Turkish makam examples, but the audio itself is not redistributed; use only as a separate transfer-learning reference.
 - MaqamNet: published research baseline and reproducible code.
 
 Important: OCMR, ORD-CC32 and the Arab-Andalusian collection have non-commercial restrictions reported by their dataset records. DiArMaqAr's API OpenAPI specification declares CC BY-NC-SA 4.0. YMGD's article is CC BY 4.0, but the rights to each underlying recording still need checking. Public URLs are not automatic training permission. Run amid datasets for the current catalog and read docs/DATASETS.md before using any data.
