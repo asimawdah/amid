@@ -10,9 +10,9 @@ AMID now contains a trainable temporal multi-task neural architecture and a repr
 - frame-wise continuous lead-melody pitch in absolute MIDI cents;
 - recording-level iqa' class.
 
-The encoder is a temporal residual convolution network. Input features are a 36-bin-per-octave CQT over five octaves (180 tonal bins, approximately 20-cent spacing) plus onset strength, RMS energy and spectral centroid, for 183 float features per frame.
+The encoder is a temporal residual convolution network. Input features are a 36-bin-per-octave CQT over five octaves (180 tonal bins, approximately 20-cent spacing) plus onset strength, RMS energy and spectral centroid, for 183 float features per frame. It uses per-frame channel LayerNorm rather than batch statistics, so padded frames do not shift normalization statistics.
 
-The repository contains model architecture, training and inference code, **not pretrained weights**. Installing AMID does not train it. A checkpoint exists only after running training on a real, permission-cleared, human-annotated corpus. Once trained, pass the checkpoint with --arabic-model during conversion or --model to analyze-audio. A song-level maqam label cannot teach where a modulation occurs, and an iqa' label cannot teach percussive stroke timing.
+The current checkpoint format is v4. The training split is created by performer/session group before the output vocabulary is built; classes found only in validation are reported as unseen and are not added to the model. The repository contains model architecture, training and inference code, **not pretrained weights**. Installing AMID does not train it. A checkpoint exists only after running training on a real, permission-cleared, human-annotated corpus. Once trained, pass the checkpoint with --arabic-model during conversion or --model to analyze-audio. A song-level maqam label cannot teach where a modulation occurs, and an iqa' label cannot teach percussive stroke timing.
 
 ## Install and train
 
@@ -59,7 +59,7 @@ Example annotation:
 }
 ~~~
 
-The CSV manifest requires recording_id, feature_path and annotation_path. Add group_id to keep excerpts from the same performer/session/source in one split. AMID splits by group, not randomly by excerpt, to reduce train/validation leakage.
+The CSV manifest requires recording_id, feature_path and annotation_path. Add group_id to keep excerpts from the same performer/session/source in one split. AMID splits by group, not randomly by excerpt, to reduce train/validation leakage. The label vocabulary is built from training groups only. Validation-only labels are recorded in checkpoint metadata and ignored for score calculations rather than leaking into untrained output classes.
 
 ## Evaluation before a production claim
 
