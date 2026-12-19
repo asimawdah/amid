@@ -1,6 +1,8 @@
 import pytest
 
-from midi_transformer.training import _training_vocabulary
+import numpy as np
+
+from midi_transformer.training import _classification_metrics, _training_vocabulary
 
 
 def test_training_vocabulary_excludes_validation_only_labels():
@@ -29,3 +31,14 @@ def test_training_vocabulary_requires_two_training_maqamat():
             train_indices=[0],
             validation_indices=[1],
         )
+
+
+
+def test_classification_metrics_report_macro_f1_and_confusion_matrix():
+    confusion = np.asarray([[8, 2], [1, 9]], dtype=np.int64)
+    metrics = _classification_metrics(confusion, {"Bayati": 0, "Rast": 1})
+
+    assert metrics["accuracy"] == 0.85
+    assert metrics["macro_f1"] == pytest.approx(0.8496, abs=1e-4)
+    assert metrics["per_class"]["Bayati"]["support"] == 10
+    assert metrics["confusion_matrix"] == [[8, 2], [1, 9]]
