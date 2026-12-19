@@ -6,15 +6,18 @@ AMID keeps audio, derived pitch features, musicological reference data and label
 
 | Resource | Contents and useful labels | Limitations | License / use |
 | --- | --- | --- | --- |
-| [Yemeni Music Genres Dataset (YMGD)](https://doi.org/10.5281/zenodo.19543208) | 1,150 30-second WAV clips across Sana'ani, Hadhrami, Tihami, Lahji and Adeni traditions. | Five regional genre labels; no note, maqam, jins, ornament or iqa' timestamps. Use it for regional style/timbre adaptation, not maqam supervision. | The article is CC BY 4.0. Verify asset-level audio rights and original source notices before reuse or redistribution. |
+| [Yemeni Music Genres Dataset (YMGD)](https://doi.org/10.5281/zenodo.19543208) | 1,150 30-second WAV clips across Sana'ani, Hadhrami, Tihami, Lahji and Adeni traditions. | Five regional genre labels; no note, maqam, jins, ornament or iqa' timestamps. A Mendeley record (DOI [10.17632/4dz97g6kyx.1](https://doi.org/10.17632/4dz97g6kyx.1)) appears to describe the same five-style collection; treat it as an alternate record/version, not a second dataset. | The article is CC BY 4.0. Verify each audio asset's rights and original source notices before reuse or redistribution. |
 | [Open Corpus for Arabic Maqam Recognition (OCMR)](https://lanfrica.com/en/record/open-corpus-for-arabic-maqam-recognition-ocmr) | 1,525 recordings represented by non-invertible pitch features; 33 maqam classes. | Original audio is not distributed. Labels are recording-level, not timed jins/modulation/ornament annotations. | CC BY-NC 4.0; non-commercial use only unless permission is obtained. |
 | [ORD-CC32](https://doi.org/10.5281/zenodo.15682346) | Historical Cairo Congress metadata, selected pitch tracks, maqam/iqa'/form annotations and some tonic metadata. | Original recordings are not included in the research feature package. | CC BY-NC 4.0; original recordings have separate rights. |
 | [Arab-Andalusian Music Corpus](https://doi.org/10.5281/zenodo.1291776) | 164 concert recordings (over 125 hours), audio, MusicXML scores and pitch descriptors; labels include mizan, nawba and tab. | Specific Maghrebi-Andalusian tradition, not a universal Arabic corpus. | CC BY-NC 4.0. |
 | [DiArMaqAr](https://diarmaqar.net/en) | Structured tuning systems, maqamat, ajnas, suyur and modulation reference material, with bibliographic context. | Theory/reference knowledge, not timestamped performance audio labels. | API OpenAPI specification declares CC BY-NC-SA 4.0. Commercial use needs permission. |
+| [Maqam-478](https://doi.org/10.1109/ACCESS.2021.3098415) | 478 Quranic recitation files across eight maqam labels, from two reciters, described in the 2021 paper. The authors state access is by request under a licensing agreement. | Vocal Quranic recitation, not instrumental songs; no iqa', jins or timestamped modulation labels. MaqamNet includes 421 derived pYIN pitch caches, not the original audio. | No blanket public license is assumed; request source audio from the authors and confirm permitted uses. |
+| [Maqamat.dev](https://maqamat.dev/) | An index of Quranic-recitation audio excerpts with links to the individual source recordings. | Vocal recitation domain; labels do not provide a general Arabic music/iqa' training set. | The site reports CC0 1.0 on short excerpts and CC BY-SA 4.0 on full-surah recordings; verify the license on every source asset. |
+| [OTMM Makam Recognition Dataset](https://github.com/MTG/otmm_makam_recognition_dataset) | 1,000 Ottoman-Turkish recordings (50 in each of 20 makams), with annotations and predominant-melody pitch tracks. | Due to copyright, original audio is not distributed; Ottoman-Turkish makam labels must not be merged with Arabic maqam labels without expert mapping. | CC BY-NC-SA 4.0; suitable only for non-commercial cross-tradition research under its license. |
 | [MaqamNet](https://github.com/josephbakarji/maqamnet) | Research code and derived pitch features from Arabic oud taqasim, ORD-CC32 and Maqam-478. | Research baseline and derived features, not a general downloadable source-audio corpus. | Repository code is MIT; source data keep their original licenses. |
 | [Maqam World](https://www.maqamworld.com/) | Educational iqa' and jins taxonomy, descriptions and remote examples. | No blanket license for copying third-party audio or notation. | Link to original pages; do not mirror media without permission. |
 
-Run amid datasets to display this catalog in the terminal.
+Run amid datasets to display this catalog in the terminal. Run amid theory export to download the bilingual DiArMaqAr reference metadata (maqamat, ajnas, tuning systems, note names, sources and statistics) into a local JSON file. The API declares CC BY-NC-SA 4.0; this reference export is not a recording corpus and is not automatically eligible for commercial training.
 
 ## Data strategy
 
@@ -22,7 +25,9 @@ Run amid datasets to display this catalog in the terminal.
 2. Use OCMR and ORD-CC32 as non-commercial feature/metadata benchmarks. They cannot train a raw-audio-to-MIDI model by themselves.
 3. Use the Arab-Andalusian corpus for score-aligned research in its musical tradition, under its non-commercial terms.
 4. Use DiArMaqAr as a provenance-aware theoretical vocabulary for maqam, jins and modulation. It does not turn an audio segment into a correctly labeled training example automatically.
-5. For frame-wise jins changes, modulations and ornaments, obtain permission-cleared audio and timestamped labels reviewed by qualified musicians from the tradition.
+5. Maqam-478 and Maqamat.dev can add vocal-recitation examples when the individual audio rights permit it; keep this domain separate from instrumental song labels.
+6. OTMM can support cross-tradition pitch/makam research, but its source audio is withheld and its Turkish modal labels are not Arabic ground truth.
+7. For frame-wise jins changes, modulations, ornaments and pitch contours, obtain permission-cleared audio and timestamped labels reviewed by qualified musicians from the tradition.
 
 ## Feature and annotation manifest
 
@@ -55,6 +60,11 @@ Example annotation:
   "ornaments": [
     {"start": 4.2, "end": 4.8, "type": "trill"},
     {"start": 9.1, "end": 9.7, "type": "glissando"}
+  ],
+  "pitch_contour": [
+    {"time": 0.0, "midi_cents": 6000.0},
+    {"time": 0.5, "midi_cents": 6050.0},
+    {"time": 1.0, "midi_cents": 6100.0}
   ],
   "provenance": {
     "audio_source": "source and recording identifier",
