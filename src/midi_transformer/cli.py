@@ -131,6 +131,7 @@ def _run_features(args) -> int:
             "iqa": None,
             "segments": [],
             "ornaments": [],
+            "pitch_contour": [],
             "provenance": {
                 "audio_source": str(Path(args.input).expanduser()),
                 "rights_status": "RECORD_AND_VERIFY_BEFORE_TRAINING",
