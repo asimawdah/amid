@@ -46,7 +46,8 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
     assert targets["percussion"][5] == vocab["percussion"]["dum"]
     assert targets["percussion"][10] != vocab["percussion"]["dum"]
     assert beat[5] == 1.0 and beat[10] == 1.0
-    assert downbeat[5] == 1.0 and downbeat[10] == 1.0
+    assert downbeat[0] == 1.0 and downbeat[10] == 1.0
+    assert downbeat[5] == 0.0
     assert not np.isnan(beat[15])
 
 
@@ -84,3 +85,32 @@ def test_pitch_contour_rejects_duplicate_or_non_finite_timestamps():
     }
     with pytest.raises(ValueError, match="strictly increasing"):
         _make_targets(annotation, 10, 10.0, vocabulary)
+
+
+
+def test_partial_percussion_annotation_does_not_create_false_silence_targets():
+    annotation = {
+        "percussion_events": [{"time": 0.5, "type": "dum", "duration": 0.1}],
+        "percussion_annotations_complete": False,
+    }
+    labels = _collect_labels(annotation)
+    assert labels["percussion"] == set()
+    vocabulary = {
+        "maqam": {}, "jins": {}, "ornament": {}, "modulation": {},
+        "percussion": {}, "iqa": {},
+    }
+
+    targets, _, _, _, _ = _make_targets(annotation, 20, 10.0, vocabulary)
+
+    assert np.all(targets["percussion"] == -100)
+
+
+def test_complete_rhythm_annotation_requires_beat_and_downbeat_arrays():
+    annotation = {"rhythm_annotations_complete": True}
+    vocabulary = {
+        "maqam": {}, "jins": {}, "ornament": {}, "modulation": {},
+        "percussion": {}, "iqa": {},
+    }
+
+    with pytest.raises(ValueError, match="beat_times and downbeat_times"):
+        _make_targets(annotation, 20, 10.0, vocabulary)
