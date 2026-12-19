@@ -98,6 +98,7 @@ def analyze_with_trained_model(
     model.eval()
 
     sequence_chunks = {task: [] for task in ("maqam", "jins", "ornament")}
+    pitch_chunks = []
     rhythm_logits = []
     rhythm_weights = []
     total_frames = len(features)
@@ -116,6 +117,7 @@ def analyze_with_trained_model(
             local_end = local_start + central_end - central_start
             for task in sequence_chunks:
                 sequence_chunks[task].append(output[task][:, local_start:local_end].cpu())
+            pitch_chunks.append(output["pitch_cents"][:, local_start:local_end].cpu())
             rhythm_logits.append(output["iqa"].cpu())
             rhythm_weights.append(central_end - central_start)
 
@@ -123,10 +125,25 @@ def analyze_with_trained_model(
         task: torch.cat(chunks, dim=1)
         for task, chunks in sequence_chunks.items()
     }
+    pitch_values = torch.cat(pitch_chunks, dim=1)[0].numpy()
+    if checkpoint.get("pitch_cents_supervised", False):
+        frame_rate = sample_rate / hop_length
+        stride = max(1, round(frame_rate / 10.0))
+        pitch_contour = [
+            {
+                "time": round(index * hop_length / sample_rate, 3),
+                "midi_cents": round(float(pitch_values[index]), 2),
+                "quarter_tone_midi_note": round(float(pitch_values[index]) / 50.0) / 2.0,
+            }
+            for index in range(0, len(pitch_values), stride)
+        ]
+    else:
+        pitch_contour = None
     output: dict[str, Any] = {
         "checkpoint": str(model_file),
         "device": str(device),
         "feature_frames": total_frames,
+        "lead_pitch_contour": pitch_contour,
         "maqam_segments": _decode_segments(
             sequence_logits["maqam"], labels.get("maqam", {}),
             sample_rate=sample_rate, hop_length=hop_length,
