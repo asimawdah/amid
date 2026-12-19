@@ -28,6 +28,8 @@ def transcribe_audio(
 
     if not source.is_file():
         raise FileNotFoundError(f"Input audio file does not exist: {source}")
+    if destination.suffix.lower() not in {".mid", ".midi"}:
+        raise ValueError("Output file must use the .mid or .midi extension.")
     if destination.exists() and not overwrite:
         raise FileExistsError(
             f"Output already exists: {destination}. Use --force to replace it."
@@ -53,6 +55,12 @@ def transcribe_audio(
         minimum_note_length=minimum_note_length_ms,
         multiple_pitch_bends=True,
     )
+
+    if not any(instrument.notes for instrument in midi_data.instruments):
+        raise ValueError(
+            "No pitched notes were detected. Try a cleaner recording or adjust "
+            "the onset/frame thresholds."
+        )
 
     if scale_name:
         return write_midi_with_scale(
