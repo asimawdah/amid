@@ -140,7 +140,7 @@ amid validate-corpus --manifest data/manifest.csv --commercial-use
 Train only after the annotation labels and rights evidence have been reviewed:
 
 ~~~bash
-amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
+amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40 --validation-fraction 0.2 --test-fraction 0.15
 # Add --commercial-use only when every source explicitly permits it.
 amid song.wav song.mid --arabic-model models/arabic-sequence.pt
 amid theory export --output data/reference/diarmaqar.json
@@ -150,7 +150,7 @@ amid theory export --include-realizations --max-contexts 8
 amid theory export --include-realizations --all-contexts
 ~~~
 
-The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. Include `rhythm_annotations_complete`, `beat_times`, `downbeat_times`, `percussion_annotations_complete` and `percussion_events` only after specialist review. Incomplete percussion labels are never converted into silence labels. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package. Check the checkpoint's provenance and reuse scope before distributing or deploying it.
+The group_id keeps excerpts from one performer/session/source together during the separate train, validation and untouched test splits. Validation selects the checkpoint; the final test metrics are calculated once using performer/session groups that were not used in training or checkpoint selection. The default split is 65% train, 20% validation and 15% test by unique group (rounded to complete groups). Include `rhythm_annotations_complete`, `beat_times`, `downbeat_times`, `percussion_annotations_complete` and `percussion_events` only after specialist review. Incomplete percussion labels are never converted into silence labels. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package. Check the checkpoint's provenance and reuse scope before distributing or deploying it.
 
 See docs/ARABIC_MODEL.md for architecture, annotation schema and evaluation criteria. See docs/DATASETS.md for data resources and licenses. Use `amid theory export` to sync bilingual maqam/jins/tuning/reference metadata from DiArMaqAr. This export is theoretical reference data, not audio training data. Check the archive's current terms before redistribution or any commercial use; AMID does not assume a license not declared by the source.
 
