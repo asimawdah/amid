@@ -131,6 +131,7 @@ def _run_features(args) -> int:
             "iqa": None,
             "segments": [],
             "ornaments": [],
+            "modulations": [],
             "pitch_contour": [],
             "provenance": {
                 "audio_source": str(Path(args.input).expanduser()),
