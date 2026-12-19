@@ -37,12 +37,12 @@ AMID does not redistribute third-party recordings. Create features from audio yo
 amid features recording.wav --output data/features/recording.npy
 ~~~
 
-The command writes a feature matrix and a JSON template. Fill the JSON with reviewed labels, then make a CSV manifest:
+The command writes a feature matrix and a JSON template. Fill the annotation and rights fields with reviewed information, then make a CSV manifest. The required manifest columns are shown below. Run `amid validate-corpus --manifest manifest.csv` before training. Add `--commercial-use` to validation and training only when every source allows that use.
 
 ~~~
-recording_id,group_id,feature_path,annotation_path
-performance-a,session-a,features/performance-a.npy,annotations/performance-a.json
-performance-b,session-b,features/performance-b.npy,annotations/performance-b.json
+recording_id,group_id,feature_path,annotation_path,source_url,source_doi,license,rights_status,rights_evidence,commercial_use,attribution
+performance-a,session-a,features/performance-a.npy,annotations/performance-a.json,https://example.org/recording-a,,CC BY 4.0,verified_open_license,https://example.org/license,allowed,Artist and archive credit
+performance-b,session-b,features/performance-b.npy,annotations/performance-b.json,https://example.org/recording-b,,CC BY-NC 4.0,verified_open_license,https://example.org/license,not_allowed,Artist and archive credit
 ~~~
 
 Example annotation:
