@@ -135,6 +135,11 @@ def _run_features(args) -> int:
             "ornaments": [],
             "modulations": [],
             "pitch_contour": [],
+            "percussion_events": [],
+            "percussion_annotations_complete": False,
+            "rhythm_annotations_complete": False,
+            "beat_times": [],
+            "downbeat_times": [],
             "provenance": {
                 "audio_source": str(Path(args.input).expanduser()),
                 "source_url": "",
