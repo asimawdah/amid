@@ -158,7 +158,9 @@ def _run_train(args) -> int:
     try:
         from midi_transformer.training import train_model, validate_training_manifest
 
-        validation = validate_training_manifest(args.manifest)
+        validation = validate_training_manifest(
+            args.manifest, commercial_use=args.commercial_use
+        )
         print(
             f"Validated {validation['recordings']} recordings, "
             f"{validation['independent_groups']} independent groups, "
@@ -172,12 +174,34 @@ def _run_train(args) -> int:
             learning_rate=args.learning_rate,
             validation_fraction=args.validation_fraction,
             seed=args.seed,
+            commercial_use=args.commercial_use,
         )
         print(f"Saved model: {result['model_path']}")
         print(f"Device: {result['device']}")
         print(f"Best validation loss: {result['best_validation_loss']}")
+        print(f"Model reuse scope: {result['provenance']['model_reuse_scope']}")
         print(json.dumps(result["history"][-1], ensure_ascii=False, indent=2))
+        if result["unseen_validation_labels"]:
+            print(
+                "Unseen validation-only labels (excluded from model vocabulary): "
+                + json.dumps(result["unseen_validation_labels"], ensure_ascii=False),
+                file=sys.stderr,
+            )
     except (ImportError, FileNotFoundError, RuntimeError, ValueError, OSError) as exc:
+        print(f"amid: error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run_validate_corpus(args) -> int:
+    try:
+        from midi_transformer.corpus import validate_corpus_manifest
+        report = validate_corpus_manifest(
+            args.manifest,
+            commercial_use=args.commercial_use,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"amid: error: {exc}", file=sys.stderr)
         return 1
     return 0
@@ -279,7 +303,21 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--learning-rate", type=float, default=1e-3)
     train.add_argument("--validation-fraction", type=float, default=0.2)
     train.add_argument("--seed", type=int, default=42)
+    train.add_argument(
+        "--commercial-use", action="store_true",
+        help="Require every corpus recording to permit commercial model training.",
+    )
     train.set_defaults(handler=_run_train)
+
+    corpus_check = subparsers.add_parser(
+        "validate-corpus", help="Validate the corpus manifest, data provenance and reuse scope."
+    )
+    corpus_check.add_argument("--manifest", required=True)
+    corpus_check.add_argument(
+        "--commercial-use", action="store_true",
+        help="Require every source to permit commercial model training.",
+    )
+    corpus_check.set_defaults(handler=_run_validate_corpus)
 
     datasets = subparsers.add_parser("datasets", help="List known Arabic music datasets and their licenses.")
     datasets.set_defaults(handler=_run_datasets)
@@ -312,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     commands = {
         "convert", "analyze", "analyze-audio", "features", "train",
-        "datasets", "theory", "separate", "maqamat",
+        "datasets", "validate-corpus", "theory", "separate", "maqamat",
     }
     if arguments and arguments[0] not in commands and arguments[0] not in {"-h", "--help", "--version"}:
         arguments.insert(0, "convert")
