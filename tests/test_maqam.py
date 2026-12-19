@@ -35,3 +35,10 @@ def test_unknown_scale_has_actionable_error():
 def test_midi_pitch_out_of_range_is_rejected(pitch):
     with pytest.raises(ValueError, match="between 0 and 127"):
         snap_pitch_to_scale(pitch, scale_name="nahawand", tonic="A")
+
+
+
+def test_quarter_tone_tonic_spellings_are_normalized():
+    assert normalize_tonic("E-half-flat") == "E_HALF_FLAT"
+    assert normalize_tonic("A-half-flat") == "A_HALF_FLAT"
+    assert normalize_tonic("B-half-flat") == "B_HALF_FLAT"
