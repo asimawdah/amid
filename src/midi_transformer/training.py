@@ -80,6 +80,42 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
     return labels
 
 
+def _training_vocabulary(
+    annotations: list[dict[str, Any]],
+    train_indices: list[int],
+    validation_indices: list[int],
+) -> tuple[dict[str, dict[str, int]], dict[str, list[str]]]:
+    """Build output classes from training recordings only.
+
+    Validation-only labels are reported but excluded from the model vocabulary,
+    preventing held-out class information from leaking into learned heads.
+    """
+    collected = {task: set() for task in (*TASKS, "iqa")}
+    for index in train_indices:
+        for task, values in _collect_labels(annotations[index]).items():
+            collected[task].update(values)
+    if len(collected["maqam"]) < 2:
+        raise ValueError(
+            "The training split needs at least two distinct maqam labels. "
+            "Add more independent performances or adjust validation_fraction/seed."
+        )
+    vocab = {
+        task: {label: number for number, label in enumerate(sorted(values))}
+        for task, values in collected.items()
+    }
+
+    validation_labels = {task: set() for task in (*TASKS, "iqa")}
+    for index in validation_indices:
+        for task, values in _collect_labels(annotations[index]).items():
+            validation_labels[task].update(values)
+    unseen = {
+        task: sorted(values - set(vocab[task]))
+        for task, values in validation_labels.items()
+        if values - set(vocab[task])
+    }
+    return vocab, unseen
+
+
 def validate_training_manifest(path: str | Path) -> dict[str, Any]:
     """Validate paths and feature dimensions and inventory all labels."""
     _, rows = _read_manifest(path)
@@ -252,29 +288,9 @@ def train_model(
     if not train_ids or not val_ids:
         raise ValueError("Could not create non-empty group-disjoint train and validation sets.")
 
-    collected = {task: set() for task in (*TASKS, "iqa")}
-    for index in train_ids:
-        for task, values in _collect_labels(annotations[index]).items():
-            collected[task].update(values)
-    if len(collected["maqam"]) < 2:
-        raise ValueError(
-            "The training split needs at least two distinct maqam labels. "
-            "Add more independent performances or adjust validation_fraction/seed."
-        )
-    vocab = {
-        task: {label: number for number, label in enumerate(sorted(values))}
-        for task, values in collected.items()
-    }
-
-    validation_labels = {task: set() for task in (*TASKS, "iqa")}
-    for index in val_ids:
-        for task, values in _collect_labels(annotations[index]).items():
-            validation_labels[task].update(values)
-    unseen_validation_labels = {
-        task: sorted(values - set(vocab[task]))
-        for task, values in validation_labels.items()
-        if values - set(vocab[task])
-    }
+    vocab, unseen_validation_labels = _training_vocabulary(
+        annotations, train_ids, val_ids
+    )
 
     feature_configs = {
         (
