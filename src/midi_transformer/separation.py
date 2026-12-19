@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 DEFAULT_MODEL = "htdemucs"
-EXPECTED_STEMS = ("vocals", "drums", "bass", "other")
+EXPECTED_STEMS = ("vocals", "drums", "bass", "other", "guitar", "piano")
 
 
 def separate_audio(
