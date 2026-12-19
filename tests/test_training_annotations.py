@@ -1,0 +1,47 @@
+import json
+
+import numpy as np
+
+from midi_transformer.training import _collect_labels, _make_targets, validate_training_manifest
+
+
+def test_timestamped_segments_label_maqam_jins_and_ornaments():
+    annotation = {
+        "maqam": "Bayati",
+        "iqa": "Maqsum",
+        "segments": [
+            {"start": 0.0, "end": 1.0, "maqam": "Bayati", "jins": "Bayati"},
+            {"start": 1.0, "end": 2.0, "maqam": "Rast", "jins": "Rast"},
+        ],
+        "ornaments": [{"start": 0.5, "end": 0.8, "type": "trill"}],
+    }
+    labels = _collect_labels(annotation)
+    vocab = {
+        task: {label: index for index, label in enumerate(sorted(values))}
+        for task, values in labels.items()
+    }
+    targets, iqa = _make_targets(annotation, 20, 10.0, vocab)
+
+    assert targets["maqam"][1] == vocab["maqam"]["Bayati"]
+    assert targets["maqam"][15] == vocab["maqam"]["Rast"]
+    assert targets["jins"][15] == vocab["jins"]["Rast"]
+    assert targets["ornament"][6] == vocab["ornament"]["trill"]
+    assert iqa == vocab["iqa"]["Maqsum"]
+
+
+def test_manifest_validator_checks_feature_paths_shapes_and_labels(tmp_path):
+    np.save(tmp_path / "song.npy", np.ones((12, 183), dtype=np.float32))
+    (tmp_path / "song.json").write_text(
+        json.dumps({"maqam": "Bayati", "iqa": "Maqsum"}),
+        encoding="utf-8",
+    )
+    (tmp_path / "manifest.csv").write_text(
+        "recording_id,group_id,feature_path,annotation_path\n"
+        "song-a,session-a,song.npy,song.json\n",
+        encoding="utf-8",
+    )
+
+    report = validate_training_manifest(tmp_path / "manifest.csv")
+    assert report["recordings"] == 1
+    assert report["feature_dim"] == 183
+    assert report["labels"]["maqam"] == ["Bayati"]
