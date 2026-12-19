@@ -8,10 +8,20 @@ def test_conversion_defaults_to_automatic_analysis():
 
 
 
-def test_theory_export_can_request_full_tuning_contexts():
+def test_theory_export_defaults_to_bounded_contexts():
     args = build_parser().parse_args(
         ["theory", "export", "--include-realizations", "--output", "catalog.json"]
     )
     assert args.command == "theory"
     assert args.theory_command == "export"
     assert args.include_realizations is True
+    assert args.max_contexts == 8
+    assert args.all_contexts is False
+
+
+
+def test_theory_export_can_request_every_tuning_context():
+    args = build_parser().parse_args(
+        ["theory", "export", "--include-realizations", "--all-contexts"]
+    )
+    assert args.all_contexts is True
