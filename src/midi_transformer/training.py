@@ -334,7 +334,7 @@ def train_model(
                         counts[task][1] += int(valid.sum().item())
                 valid_pitch = torch.isfinite(pitch_target)
                 if torch.any(valid_pitch):
-                    pitch_prediction = predictions["pitch_cents"]
+                    pitch_prediction = predictions["pitch_midi"]
                     losses.append(pitch_loss_fn(
                         pitch_prediction[valid_pitch], pitch_target[valid_pitch]
                     ))
