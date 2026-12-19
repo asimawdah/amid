@@ -130,9 +130,10 @@ Train:
 
 ~~~bash
 amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
+amid song.wav song.mid --arabic-model models/arabic-sequence.pt
 ~~~
 
-The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. A model checkpoint is trained only when this command completes using actual annotated data. No trained weights are bundled with the package.
+The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package.
 
 See docs/ARABIC_MODEL.md for architecture, annotation schema and evaluation criteria. See docs/DATASETS.md for data resources and licenses.
 
