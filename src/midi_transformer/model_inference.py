@@ -79,6 +79,48 @@ def _decode_event_times(
     ]
 
 
+def _decode_event_times(
+    logits,
+    *,
+    sample_rate: int,
+    hop_length: int,
+    threshold: float = 0.5,
+    minimum_separation_ms: float = 100.0,
+) -> list[dict[str, float]]:
+    """Decode beat/downbeat peaks from a trained frame-wise probability head."""
+    import numpy as np
+    import torch
+
+    if not 0.0 < threshold < 1.0:
+        raise ValueError("threshold must be between zero and one.")
+    if minimum_separation_ms < 0:
+        raise ValueError("minimum_separation_ms cannot be negative.")
+    probabilities = torch.sigmoid(logits)[0].detach().cpu().numpy()
+    if not len(probabilities):
+        return []
+    left = np.r_[-np.inf, probabilities[:-1]]
+    right = np.r_[probabilities[1:], -np.inf]
+    peaks = np.flatnonzero(
+        (probabilities >= threshold)
+        & (probabilities >= left)
+        & (probabilities > right)
+    )
+    minimum_frames = max(
+        1, int(round(minimum_separation_ms * sample_rate / (1000.0 * hop_length)))
+    )
+    selected: list[int] = []
+    for index in sorted(peaks, key=lambda item: probabilities[item], reverse=True):
+        if all(abs(int(index) - kept) >= minimum_frames for kept in selected):
+            selected.append(int(index))
+    return [
+        {
+            "time": round(index * hop_length / sample_rate, 4),
+            "confidence": round(float(probabilities[index]), 4),
+        }
+        for index in sorted(selected)
+    ]
+
+
 def analyze_with_trained_model(
     audio_path: str | Path,
     checkpoint_path: str | Path,
@@ -188,6 +230,8 @@ def analyze_with_trained_model(
     pitch_values = torch.cat(pitch_chunks, dim=1)[0].numpy() * 100.0
     beat_logits = torch.cat(beat_chunks, dim=1)
     downbeat_logits = torch.cat(downbeat_chunks, dim=1)
+    beat_logits = torch.cat(beat_chunks, dim=1)
+    downbeat_logits = torch.cat(downbeat_chunks, dim=1)
     if checkpoint.get("pitch_cents_supervised", False):
         frame_rate = sample_rate / hop_length
         stride = max(1, round(frame_rate / 10.0))
@@ -221,6 +265,19 @@ def analyze_with_trained_model(
             sequence_logits["modulation"], labels.get("modulation", {}),
             sample_rate=sample_rate, hop_length=hop_length,
         ),
+        "percussion_segments": [
+            segment for segment in _decode_segments(
+                sequence_logits["percussion"], labels.get("percussion", {}),
+                sample_rate=sample_rate, hop_length=hop_length,
+            ) if segment["label"] != "__no_percussion__"
+        ] if checkpoint.get("percussion_supervised", False) else None,
+        "beat_events": _decode_event_times(
+            beat_logits, sample_rate=sample_rate, hop_length=hop_length,
+        ) if checkpoint.get("beat_supervised", False) else None,
+        "downbeat_events": _decode_event_times(
+            downbeat_logits, sample_rate=sample_rate, hop_length=hop_length,
+            minimum_separation_ms=200.0,
+        ) if checkpoint.get("downbeat_supervised", False) else None,
         "percussion_segments": [
             segment for segment in _decode_segments(
                 sequence_logits["percussion"], labels.get("percussion", {}),
