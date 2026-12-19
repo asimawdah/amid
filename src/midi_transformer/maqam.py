@@ -22,7 +22,7 @@ TONIC_TO_QUARTER_TONE = {
     "F": 10, "E#": 10, "F_HALF_SHARP": 11,
     "F#": 12, "GB": 12, "G_HALF_FLAT": 13,
     "G": 14, "F_DOUBLE_SHARP": 14, "G_HALF_SHARP": 15,
-    "G#": 16, "AB": 16, "A_HALF_FLAT": 15,
+    "G#": 16, "AB": 16, "A_HALF_FLAT": 17,
     "A": 18, "G_DOUBLE_SHARP": 18, "A_HALF_SHARP": 19,
     "A#": 20, "BB": 20, "B_HALF_FLAT": 21,
     "B": 22, "CB": 22, "B_HALF_SHARP": 23,
