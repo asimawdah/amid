@@ -98,12 +98,16 @@ def _make_targets(
         task: np.full(frames, IGNORE_INDEX, dtype=np.int64)
         for task in TASKS
     }
-    for task in ("maqam", "jins"):
-        label = annotation.get(task)
-        if label and str(label) in vocab[task]:
-            targets[task][:] = vocab[task][str(label)]
+    segments = annotation.get("segments", [])
+    # A recording-level label may supervise the whole clip only when no
+    # timestamped segments are supplied. With segments, gaps stay unlabeled.
+    if not segments:
+        for task in ("maqam", "jins"):
+            label = annotation.get(task)
+            if label and str(label) in vocab[task]:
+                targets[task][:] = vocab[task][str(label)]
 
-    for segment in annotation.get("segments", []):
+    for segment in segments:
         start = max(0, int(float(segment.get("start", 0.0)) * frame_rate))
         end = min(frames, int(float(segment.get("end", 0.0)) * frame_rate))
         if end <= start:
@@ -128,15 +132,15 @@ def _make_targets(
     iqa_label = annotation.get("iqa")
     iqa_target = vocab["iqa"].get(str(iqa_label), IGNORE_INDEX) if iqa_label else IGNORE_INDEX
 
-    # A monophonic lead line can be annotated as absolute MIDI cents
-    # (MIDI note number * 100 + fractional cents). Interpolate only inside
+    # A monophonic lead line is normalized to MIDI semitone units for stable
+    # regression (MIDI cents / 100). Interpolate only inside
     # the explicitly annotated contour; never invent labels outside it.
     pitch_cents = np.full(frames, np.nan, dtype=np.float32)
     contour = annotation.get("pitch_contour", [])
     points = sorted(
         (
             float(point["time"]),
-            float(point["midi_cents"]),
+            float(point["midi_cents"]) / 100.0,
         )
         for point in contour
         if "time" in point and "midi_cents" in point
@@ -353,7 +357,7 @@ def train_model(
     destination.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
-            "architecture": "amid-arabic-sequence-v2",
+            "architecture": "amid-arabic-sequence-v3",
             "feature_dim": feature_dim,
             "hidden_channels": hidden_channels,
             "labels": vocab,
