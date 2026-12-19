@@ -1,42 +1,47 @@
-# AMID transcription pipeline
+# AMID processing pipeline
 
-## Processing modes
+## Audio-to-MIDI
 
-### Direct conversion
+1. Validate the source and output path.
+2. Run Basic Pitch for pitched-note transcription. This can preserve detected pitch bends, but the model is general-purpose and works best when one instrument dominates.
+3. If requested, use Demucs source separation and transcribe the returned stems independently.
+4. If requested, create a percussion track through DrumScript for conventional kits or the local DSP mapping for Arabic percussion.
+5. By default, rank maqam candidates from MIDI note/pitch-bend data and analyze tempo, beat times and candidate iqa' cycles from the audio.
+6. Write the original note transcription to MIDI in auto mode and write a JSON analysis sidecar. Explicit maqam correction is a separate, destructive path.
 
-The original audio is passed to Basic Pitch. This is the lightest path and is most suitable when one pitched instrument dominates the recording.
+## Default audio analysis
 
-### Separated conversion
+The default analysis report contains:
+- estimated tempo and beat-time positions;
+- meter hypotheses;
+- ranked iqa' candidates from an onset-pattern template comparison;
+- maqam/tonic candidate from the MIDI note distribution;
+- track, note and pitch-bend counts.
 
-When the separation option is enabled, AMID invokes Demucs and looks for these stems:
-- vocals
-- bass
-- drums
-- other
-- guitar and piano when supplied by a six-source model
+The iqa' estimate is an explainable DSP baseline, not a trained rhythm recognizer. Tempo doubling/halving, syncopation and multiple percussion layers can change the ranking. The score is a similarity measure, not a probability.
 
-Each pitched stem is transcribed independently with Basic Pitch, then combined into a multi-instrument MIDI file. The source names are kept as track labels. Stem separation is not perfect and may leave bleed or artifacts.
+## Arabic model training pipeline
 
-### Percussion
+1. Extract a 36-bin-per-octave CQT and onset/timbre features from permission-cleared audio.
+2. A qualified annotator adds frame-level maqam/jins/ornament segments and clip-level iqa' labels.
+3. Store data paths, group identity and source metadata in a manifest.
+4. Split by group_id or recording_id so excerpts from the same performance do not appear in both train and validation.
+5. Train the temporal multi-task model and save a checkpoint with vocabulary and feature configuration.
+6. Evaluate on performers, sessions and traditions not used in training.
 
-Western kit transcription can use DrumScript when installed. DrumScript currently labels its release as alpha; results should be reviewed and corrected.
+The network learns only from supplied annotations. It must not synthesize missing jins, modulation or ornament labels from a whole-recording maqam field.
 
-For Arabic percussion, AMID uses a small DSP baseline that detects onsets, measures low/mid/high spectral energy, and maps event classes to available General MIDI percussion sounds. This is a starting point for darbuka/riq-like patterns, not a learned model of Arabic rhythmic cycles.
+## Data-source limits
+
+- OCMR contains derived pitch features, not source audio.
+- ORD-CC32 distributes metadata and pitch features but not original historical source audio.
+- YMGD supplies regional genre labels, not note/maqam annotations.
+- DiArMaqAr provides theory/reference structures, not timestamped performance annotations.
+- The Arab-Andalusian corpus provides audio and scores but represents a distinct musical tradition and carries non-commercial terms.
 
 ## MIDI export
 
-- Unconstrained conversion keeps the Basic Pitch MIDI, including its detected pitch bends.
-- Automatic maqam analysis ranks templates but does not retune the MIDI.
-- Explicit scale-constrained export snaps note events to the selected template and writes quarter-tone offsets with MIDI Pitch Bend.
-- Percussion stays on MIDI channel 10 (zero-based channel 9) and is not scale-snapped.
-
-## Known engineering constraints
-
-- Standard MIDI 1.0 has 16 channels. Channel 10 is reserved for percussion in General MIDI. Many independently tuned melodic tracks can therefore exceed the available channels.
-- The explicit maqam correction path currently uses a fixed pitch-wheel offset per pitch group. It does not yet preserve each note's original time-varying pitch-bend curve.
-- The analyzer uses pitch-class fit. It does not yet model melodic transitions, jins changes, or modulation.
-- A single source stem can still contain multiple instruments; the six-source Demucs model is not a complete instrument separator.
-
-## Validation strategy
-
-The tests cover scale mapping, quarter-tone tonic spellings, MIDI pitch-bend messages, percussion channel preservation, scale ranking, and separation command handling. Model-quality evaluation still requires a test corpus of real recordings with human-annotated notes, instrument labels, drum events, and maqam metadata.
+- Auto maqam mode leaves original detected notes and pitch bends untouched.
+- Explicit scale correction constrains note events and can remove expressive tuning.
+- Percussion stays separate from maqam scale correction.
+- Microtonal writing uses MIDI Pitch Bend; independent pitch bends consume channels and MIDI 1.0 has a finite channel count.
