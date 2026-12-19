@@ -93,7 +93,7 @@ DATASETS = (
         license="No blanket public license is assumed; access is subject to the authors' agreement.",
         commercial_use="Do not download, redistribute or train commercially without explicit written permission.",
         url="https://doi.org/10.1109/ACCESS.2021.3098415",
-        citation="Shahriar et al., Maqam-478 research dataset (2023).",
+        citation="Shahriar et al., Classifying Maqams of Qur’anic Recitations Using Deep Learning (IEEE Access, 2021).",
         limitations="Quranic recitation is a vocal domain, not instrumental song or iqa' ground truth. Request original audio from the authors.",
     ),
     DatasetResource(
