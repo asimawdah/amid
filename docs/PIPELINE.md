@@ -22,12 +22,12 @@ The iqa' estimate is an explainable DSP baseline, not a trained rhythm recognize
 
 ## Arabic model training pipeline
 
-1. Extract a 36-bin-per-octave CQT and onset/timbre features from permission-cleared audio.
+1. Extract a 36-bin-per-octave CQT and onset/timbre features from audio for which training rights have been verified.
 2. A qualified annotator adds frame-level maqam/jins/ornament segments and clip-level iqa' labels.
-3. Store data paths, group identity and source metadata in a manifest.
+3. Store data paths, group identity, source citation, license, rights evidence, attribution and commercial-use permission in the manifest; AMID's validator rejects missing/unknown rights fields.
 4. Split by group_id or recording_id so excerpts from the same performance do not appear in both train and validation.
 5. Build the model label vocabulary from training groups only; record and ignore unseen validation-only labels rather than leaking them into the output head.
-6. Train the temporal multi-task model and save a checkpoint with vocabulary and feature configuration.
+6. Train the temporal multi-task model and save a checkpoint with vocabulary, feature configuration and declared corpus reuse scope.
 7. Evaluate on performers, sessions and traditions not used in training.
 
 The network learns only from supplied annotations. It must not synthesize missing jins, modulation or ornament labels from a whole-recording maqam field.
