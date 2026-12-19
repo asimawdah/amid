@@ -18,8 +18,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("output", help="Output .mid file path.")
     parser.add_argument(
         "--maqam",
+        "--scale",
+        dest="maqam",
         choices=sorted(SCALES),
-        help="Optional scale/maqam constraint. Omit to preserve the model's chromatic notes.",
+        help="Optional Arabic maqam or Western scale. Omit to preserve chromatic notes.",
     )
     parser.add_argument("--tonic", default="C", help="Scale tonic, for example C, D, F#, or Bb (default: C).")
     parser.add_argument(
