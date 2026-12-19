@@ -73,12 +73,12 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
             labels["ornament"].add(str(event["type"]))
 
     percussion_events = annotation.get("percussion_events", [])
+    for event in percussion_events:
+        label = event.get("type") or event.get("stroke")
+        if label:
+            labels["percussion"].add(str(label).strip().lower())
     if annotation.get("percussion_annotations_complete") is True:
         labels["percussion"].add(PERCUSSION_SILENCE)
-        for event in percussion_events:
-            label = event.get("type") or event.get("stroke")
-            if label:
-                labels["percussion"].add(str(label).strip().lower())
 
     modulation_events = list(annotation.get("modulations", []))
     for segment in annotation.get("segments", []):
@@ -220,10 +220,14 @@ def _make_targets(
     # Percussion labels are time-local stroke classes. Only claim silence in
     # frames when a specialist marked the percussion annotation as complete.
     percussion_events = annotation.get("percussion_events", [])
-    if annotation.get("percussion_annotations_complete") is True:
-        if PERCUSSION_SILENCE in vocab["percussion"]:
-            targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
-        for event in percussion_events:
+    if (
+        annotation.get("percussion_annotations_complete") is True
+        and PERCUSSION_SILENCE in vocab["percussion"]
+    ):
+        targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
+    # Positive stroke events can be used without a complete annotation. Other
+    # frames remain IGNORE_INDEX unless the full percussion layer was reviewed.
+    for event in percussion_events:
             label = str(event.get("type") or event.get("stroke") or "").strip().lower()
             if not label or label not in vocab["percussion"]:
                 continue
@@ -246,8 +250,8 @@ def _make_targets(
                 raise ValueError("Percussion event times must be finite, non-negative and end after start.")
             start = max(0, int(start_time * frame_rate))
             end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
-            if start < frames and end > start:
-                targets["percussion"][start:end] = vocab["percussion"][label]
+        if start < frames and end > start:
+            targets["percussion"][start:end] = vocab["percussion"][label]
 
     # Beat/downbeat negatives are valid only when the annotator explicitly
     # confirms the timing annotation covers the entire recording.
