@@ -26,10 +26,11 @@ The iqa' estimate is an explainable DSP baseline, not a trained rhythm recognize
 2. A qualified annotator adds frame-level maqam/jins/ornament segments, time-local modulation events, lead pitch contour, and clip-level iqa' labels.
 3. For percussion, add event types and times. Mark the recording percussion-complete only after checking silent intervals. For timing, mark beat/downbeat arrays and set the rhythm-complete flag only when the full clip is covered.
 4. Store data paths, group identity, source citation, license, rights evidence, attribution and commercial-use permission in the manifest; AMID's validator rejects missing/unknown rights fields.
-5. Split by group_id or recording_id so excerpts from the same performance do not appear in both train and validation.
+5. Split by group_id or recording_id into train, validation and untouched test groups. The test fraction defaults to 15% and is never used for checkpoint selection.
 6. Build the model label vocabulary from training groups only; record and ignore unseen validation-only labels rather than leaking them into the output head.
-7. Train the temporal multi-task model and save a v5 checkpoint with vocabulary, feature configuration and declared corpus reuse scope.
-8. Evaluate on performers, sessions and traditions not used in training.
+7. Train the temporal multi-task model and select the checkpoint using validation loss.
+8. Restore the best validation checkpoint and report one final group-disjoint test evaluation; do not tune against those scores.
+9. Evaluate separately on traditions and instruments that were never present in training.
 
 The network learns only from supplied annotations. It must not synthesize missing jins, modulation or ornament labels from a whole-recording maqam field.
 
