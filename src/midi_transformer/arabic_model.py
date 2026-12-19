@@ -67,11 +67,17 @@ if nn is not None:
             self.ornament_head = nn.Conv1d(hidden_channels, max(1, ornament_classes), 1)
             self.iqa_head = nn.Linear(hidden_channels, max(1, iqa_classes))
 
-        def forward(self, features):
+        def forward(self, features, lengths=None):
             # Input [batch, frames, features]; sequence outputs [batch, frames, classes].
             hidden = self.input_projection(features.transpose(1, 2))
             hidden = self.temporal(hidden)
-            pooled = hidden.mean(dim=-1)
+            if lengths is None:
+                pooled = hidden.mean(dim=-1)
+            else:
+                positions = torch.arange(hidden.shape[-1], device=hidden.device).unsqueeze(0)
+                mask = positions < lengths.to(hidden.device).unsqueeze(1)
+                weights = mask.unsqueeze(1).to(hidden.dtype)
+                pooled = (hidden * weights).sum(dim=-1) / weights.sum(dim=-1).clamp_min(1.0)
             return {
                 "maqam": self.maqam_head(hidden).transpose(1, 2),
                 "jins": self.jins_head(hidden).transpose(1, 2),
