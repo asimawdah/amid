@@ -38,7 +38,15 @@ def test_iqa_pooling_is_invariant_to_zero_padding():
     padded = torch.cat([song, torch.zeros(1, 17, 183)], dim=1)
 
     with torch.inference_mode():
-        original = model(song, lengths=torch.tensor([41]))["iqa"]
-        with_padding = model(padded, lengths=torch.tensor([41]))["iqa"]
+        original = model(song, lengths=torch.tensor([41]))
+        with_padding = model(padded, lengths=torch.tensor([41]))
 
-    torch.testing.assert_close(original, with_padding, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(original["iqa"], with_padding["iqa"], rtol=1e-5, atol=1e-6)
+    for task in ("maqam", "jins", "ornament", "modulation"):
+        torch.testing.assert_close(
+            original[task], with_padding[task][:, :41], rtol=1e-5, atol=1e-6
+        )
+    torch.testing.assert_close(
+        original["pitch_midi"], with_padding["pitch_midi"][:, :41],
+        rtol=1e-5, atol=1e-6,
+    )
