@@ -73,12 +73,12 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
             labels["ornament"].add(str(event["type"]))
 
     percussion_events = annotation.get("percussion_events", [])
-    for event in percussion_events:
-        label = event.get("type") or event.get("stroke")
-        if label:
-            labels["percussion"].add(str(label).strip().lower())
     if annotation.get("percussion_annotations_complete") is True:
         labels["percussion"].add(PERCUSSION_SILENCE)
+        for event in percussion_events:
+            label = event.get("type") or event.get("stroke")
+            if label:
+                labels["percussion"].add(str(label).strip().lower())
 
     modulation_events = list(annotation.get("modulations", []))
     for segment in annotation.get("segments", []):
@@ -221,12 +221,11 @@ def _make_targets(
     # frames when a specialist marked the percussion annotation as complete.
     percussion_events = annotation.get("percussion_events", [])
     if annotation.get("percussion_annotations_complete") is True:
-        if PERCUSSION_SILENCE not in vocab["percussion"]:
-            raise ValueError(
-                "Complete percussion annotations require the silence class in training vocabulary."
-            )
-        targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
+        if PERCUSSION_SILENCE in vocab["percussion"]:
+            targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
     for event in percussion_events:
+        if annotation.get("percussion_annotations_complete") is not True:
+            break
         label = str(event.get("type") or event.get("stroke") or "").strip().lower()
         if not label or label not in vocab["percussion"]:
             continue
@@ -272,6 +271,8 @@ def _make_targets(
                 target[max(0, center - 1):min(frames, center + 2)] = 1.0
             return target
 
+        if not annotation["beat_times"] or not annotation["downbeat_times"]:
+            raise ValueError("Complete rhythm annotations must contain beats and downbeats.")
         beat_target = mark_timestamps("beat_times")
         downbeat_target = mark_timestamps("downbeat_times")
         beat_centers = np.asarray(annotation["beat_times"], dtype=np.float64)
@@ -450,11 +451,13 @@ def train_model(
         _make_targets(annotation, len(array), frame_rate, vocab)
         for annotation, array in zip(annotations, features)
     ]
-    pitch_cents_supervised = any(np.isfinite(item[2]).any() for item in prepared)
-    beat_supervised = any(np.isfinite(item[3]).any() for item in prepared)
-    downbeat_supervised = any(np.isfinite(item[4]).any() for item in prepared)
+    # Only labels supplied by training groups may declare a learned output head
+    # supervised. Validation-only labels never enable an untrained inference head.
+    pitch_cents_supervised = any(np.isfinite(prepared[i][2]).any() for i in train_ids)
+    beat_supervised = any(np.isfinite(prepared[i][3]).any() for i in train_ids)
+    downbeat_supervised = any(np.isfinite(prepared[i][4]).any() for i in train_ids)
     percussion_supervised = any(
-        np.any(item[0]["percussion"] != IGNORE_INDEX) for item in prepared
+        np.any(prepared[i][0]["percussion"] != IGNORE_INDEX) for i in train_ids
     )
 
     from midi_transformer.arabic_model import ArabicSequenceModel
@@ -478,7 +481,6 @@ def train_model(
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
     loss_fn = nn.CrossEntropyLoss(ignore_index=IGNORE_INDEX)
     pitch_loss_fn = nn.SmoothL1Loss()
-    timing_loss_fn = nn.BCEWithLogitsLoss()
 
     def collate(indices):
         lengths = [len(features[i]) for i in indices]
