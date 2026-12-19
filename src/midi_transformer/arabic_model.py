@@ -47,6 +47,7 @@ if nn is not None:
             maqam_classes: int,
             jins_classes: int,
             ornament_classes: int,
+            modulation_classes: int,
             iqa_classes: int,
             hidden_channels: int = 128,
         ):
@@ -65,6 +66,7 @@ if nn is not None:
             self.maqam_head = nn.Conv1d(hidden_channels, max(1, maqam_classes), 1)
             self.jins_head = nn.Conv1d(hidden_channels, max(1, jins_classes), 1)
             self.ornament_head = nn.Conv1d(hidden_channels, max(1, ornament_classes), 1)
+            self.modulation_head = nn.Conv1d(hidden_channels, max(1, modulation_classes), 1)
             self.pitch_midi_head = nn.Conv1d(hidden_channels, 1, 1)
             self.iqa_head = nn.Linear(hidden_channels, max(1, iqa_classes))
 
@@ -83,6 +85,7 @@ if nn is not None:
                 "maqam": self.maqam_head(hidden).transpose(1, 2),
                 "jins": self.jins_head(hidden).transpose(1, 2),
                 "ornament": self.ornament_head(hidden).transpose(1, 2),
+                "modulation": self.modulation_head(hidden).transpose(1, 2),
                 "pitch_midi": self.pitch_midi_head(hidden).squeeze(1),
                 "iqa": self.iqa_head(pooled),
             }
