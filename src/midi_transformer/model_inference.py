@@ -133,7 +133,6 @@ def analyze_with_trained_model(
             {
                 "time": round(index * hop_length / sample_rate, 3),
                 "midi_cents": round(float(pitch_values[index]), 2),
-                "quarter_tone_midi_note": round(float(pitch_values[index]) / 50.0) / 2.0,
             }
             for index in range(0, len(pitch_values), stride)
         ]
