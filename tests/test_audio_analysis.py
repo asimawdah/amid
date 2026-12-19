@@ -23,3 +23,33 @@ def test_dataset_catalog_separates_audio_from_derived_features():
     assert records["Yemeni Music Genres Dataset (YMGD)"].category == "audio"
     assert records["Open Corpus for Arabic Maqam Recognition (OCMR)"].category == "derived-pitch-features"
     assert "Non-commercial" in records["Open Research Dataset of the 1932 Cairo Congress (ORD-CC32)"].commercial_use
+
+
+
+def test_iqa_ranking_searches_full_cycle_phase_not_only_first_beat():
+    from midi_transformer.audio_analysis import IQA_TEMPLATES
+
+    times = np.arange(0.0, 40.0, 0.01)
+    onset = np.zeros_like(times)
+    tempo = 120
+    beat_period = 60.0 / tempo
+    template = IQA_TEMPLATES["maqsum"][1]
+    phase_shift = beat_period  # The actual cycle starts one beat after the detected grid.
+
+    for cycle_start in np.arange(0.0, 38.0, 2.0):
+        for index, weight in enumerate(template):
+            time = cycle_start + phase_shift + index * beat_period / 2.0
+            frame = int(round(time / 0.01))
+            if frame < len(onset):
+                onset[frame] = weight
+
+    result = rank_iqa_templates(
+        onset,
+        times,
+        tempo_bpm=tempo,
+        beat_times=np.arange(0.0, 40.0, beat_period),
+        top_n=20,
+    )
+    by_name = {item.name: item for item in result}
+
+    assert by_name["Maqsum"].score >= 0.9
