@@ -41,3 +41,12 @@ def test_validate_corpus_command_is_available():
     )
     assert args.command == "validate-corpus"
     assert args.commercial_use is True
+
+
+
+def test_train_defaults_to_separate_validation_and_test_fractions():
+    args = build_parser().parse_args(
+        ["train", "--manifest", "manifest.csv"]
+    )
+    assert args.validation_fraction == 0.2
+    assert args.test_fraction == 0.15
