@@ -94,15 +94,16 @@ def test_partial_percussion_annotation_does_not_create_false_silence_targets():
         "percussion_annotations_complete": False,
     }
     labels = _collect_labels(annotation)
-    assert labels["percussion"] == set()
+    assert labels["percussion"] == {"dum"}
     vocabulary = {
         "maqam": {}, "jins": {}, "ornament": {}, "modulation": {},
-        "percussion": {}, "iqa": {},
+        "percussion": {"dum": 0}, "iqa": {},
     }
 
     targets, _, _, _, _ = _make_targets(annotation, 20, 10.0, vocabulary)
 
-    assert np.all(targets["percussion"] == -100)
+    assert targets["percussion"][5] == 0
+    assert targets["percussion"][10] == -100
 
 
 def test_complete_rhythm_annotation_requires_beat_and_downbeat_arrays():
