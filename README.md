@@ -124,15 +124,24 @@ amid features recordings/song.wav --output data/features/song.npy
 This writes the microtonal CQT feature array and a JSON annotation template. Have qualified musicians complete the labels. Then create a CSV manifest:
 
 ~~~csv
-recording_id,group_id,feature_path,annotation_path
-song-a,session-a,features/song-a.npy,annotations/song-a.json
-song-b,session-b,features/song-b.npy,annotations/song-b.json
+recording_id,group_id,feature_path,annotation_path,source_url,source_doi,license,rights_status,rights_evidence,commercial_use,attribution
+song-a,session-a,features/song-a.npy,annotations/song-a.json,https://archive.example/song-a,,CC BY 4.0,verified_open_license,https://archive.example/license,allowed,Artist and archive credit
+song-b,session-b,features/song-b.npy,annotations/song-b.json,https://archive.example/song-b,,CC BY-NC 4.0,verified_open_license,https://archive.example/license,not_allowed,Artist and archive credit
 ~~~
 
-Train:
+Run the rights and data-integrity checks first:
+
+~~~bash
+amid validate-corpus --manifest data/manifest.csv
+# Require every source to allow commercial model training:
+amid validate-corpus --manifest data/manifest.csv --commercial-use
+~~~
+
+Train only after the annotation labels and rights evidence have been reviewed:
 
 ~~~bash
 amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
+# Add --commercial-use only when every source explicitly permits it.
 amid song.wav song.mid --arabic-model models/arabic-sequence.pt
 amid theory export --output data/reference/diarmaqar.json
 # Fetch a bounded set of tuning/start-note realizations (default: 8):
@@ -141,7 +150,7 @@ amid theory export --include-realizations --max-contexts 8
 amid theory export --include-realizations --all-contexts
 ~~~
 
-The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package. Check the checkpoint's provenance and reuse scope before distributing or deploying it.
+The group_id keeps excerpts from one performer/session/source together during train/validation splitting to reduce leakage. Include `rhythm_annotations_complete`, `beat_times`, `downbeat_times`, `percussion_annotations_complete` and `percussion_events` only after specialist review. Incomplete percussion labels are never converted into silence labels. A model checkpoint is trained only when this command completes using actual annotated data. Pass the trained checkpoint with --arabic-model during conversion or --model to analyze-audio. No trained weights are bundled with the package. Check the checkpoint's provenance and reuse scope before distributing or deploying it.
 
 See docs/ARABIC_MODEL.md for architecture, annotation schema and evaluation criteria. See docs/DATASETS.md for data resources and licenses. Use `amid theory export` to sync bilingual maqam/jins/tuning/reference metadata from DiArMaqAr. This export is theoretical reference data, not audio training data. Check the archive's current terms before redistribution or any commercial use; AMID does not assume a license not declared by the source.
 
