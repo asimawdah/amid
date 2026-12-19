@@ -89,6 +89,7 @@ def analyze_with_trained_model(
         maqam_classes=len(labels.get("maqam", {})),
         jins_classes=len(labels.get("jins", {})),
         ornament_classes=len(labels.get("ornament", {})),
+        modulation_classes=len(labels.get("modulation", {})),
         iqa_classes=len(labels.get("iqa", {})),
         hidden_channels=int(checkpoint.get("hidden_channels", 128)),
     )
@@ -97,7 +98,7 @@ def analyze_with_trained_model(
     model.to(device)
     model.eval()
 
-    sequence_chunks = {task: [] for task in ("maqam", "jins", "ornament")}
+    sequence_chunks = {task: [] for task in ("maqam", "jins", "ornament", "modulation")}
     pitch_chunks = []
     rhythm_logits = []
     rhythm_weights = []
@@ -153,6 +154,10 @@ def analyze_with_trained_model(
         ),
         "ornament_segments": _decode_segments(
             sequence_logits["ornament"], labels.get("ornament", {}),
+            sample_rate=sample_rate, hop_length=hop_length,
+        ),
+        "modulation_segments": _decode_segments(
+            sequence_logits["modulation"], labels.get("modulation", {}),
             sample_rate=sample_rate, hop_length=hop_length,
         ),
     }
