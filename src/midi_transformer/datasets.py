@@ -130,6 +130,17 @@ DATASETS = (
         limitations="Primarily symbolic parallel sequences, not a full raw-audio corpus and not timestamped polyphonic note annotations; it may support separate symbolic-sequence research after licensing is clarified.",
     ),
     DatasetResource(
+        name="Arab Music Improvisation Corpus for Research (AMICOR)",
+        category="symbolic-music-sequences",
+        contents="About 7,000 parallel symbolic musical sentences across eight maqam-based sub-datasets, with processed text and MATLAB representations; separate illustrative audio/video examples are included.",
+        labels="Maqam-specific scale-degree sequences and durations; the MATLAB representation preserves unquantized durations and a wider register.",
+        license="No LICENSE file is present in the public repository; request permission from the authors before reuse.",
+        commercial_use="Do not redistribute or use commercially until the authors grant suitable rights.",
+        url="https://github.com/FadiGhawanmeh/AMICOR",
+        citation="Al-Ghawanmeh, Jensenius and Smaïli, Arab Music Improvisation Corpus for Research (AMICOR), manuscript submitted 2023.",
+        limitations="Primarily symbolic sequences, not a full raw-audio corpus or timestamped polyphonic-note labels. It can support separate symbolic-sequence research after licensing is clarified.",
+    ),
+    DatasetResource(
         name="Maqam World Iqa' and Jins indexes",
         category="musicological-reference-and-remote-media",
         contents="Educational indexes of rhythmic cycles and ajnas with notation and remote examples.",
