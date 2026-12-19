@@ -14,6 +14,9 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
             {"start": 1.0, "end": 2.0, "maqam": "Rast", "jins": "Rast"},
         ],
         "ornaments": [{"start": 0.5, "end": 0.8, "type": "trill"}],
+        "modulations": [
+            {"start": 1.0, "end": 1.5, "from_maqam": "Bayati", "to_maqam": "Rast"}
+        ],
         "pitch_contour": [
             {"time": 0.0, "midi_cents": 6000.0},
             {"time": 1.0, "midi_cents": 6100.0},
@@ -30,6 +33,7 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
     assert targets["maqam"][15] == vocab["maqam"]["Rast"]
     assert targets["jins"][15] == vocab["jins"]["Rast"]
     assert targets["ornament"][6] == vocab["ornament"]["trill"]
+    assert targets["modulation"][12] == vocab["modulation"]["Bayati->Rast"]
     assert iqa == vocab["iqa"]["Maqsum"]
     assert pitch_cents[5] == 60.5
     assert np.isnan(pitch_cents[15])
