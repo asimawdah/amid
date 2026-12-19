@@ -14,19 +14,25 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
             {"start": 1.0, "end": 2.0, "maqam": "Rast", "jins": "Rast"},
         ],
         "ornaments": [{"start": 0.5, "end": 0.8, "type": "trill"}],
+        "pitch_contour": [
+            {"time": 0.0, "midi_cents": 6000.0},
+            {"time": 1.0, "midi_cents": 6100.0},
+        ],
     }
     labels = _collect_labels(annotation)
     vocab = {
         task: {label: index for index, label in enumerate(sorted(values))}
         for task, values in labels.items()
     }
-    targets, iqa = _make_targets(annotation, 20, 10.0, vocab)
+    targets, iqa, pitch_cents = _make_targets(annotation, 20, 10.0, vocab)
 
     assert targets["maqam"][1] == vocab["maqam"]["Bayati"]
     assert targets["maqam"][15] == vocab["maqam"]["Rast"]
     assert targets["jins"][15] == vocab["jins"]["Rast"]
     assert targets["ornament"][6] == vocab["ornament"]["trill"]
     assert iqa == vocab["iqa"]["Maqsum"]
+    assert pitch_cents[5] == 6050.0
+    assert np.isnan(pitch_cents[15])
 
 
 def test_manifest_validator_checks_feature_paths_shapes_and_labels(tmp_path):
