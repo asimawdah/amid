@@ -42,6 +42,31 @@ def test_scale_export_rejects_empty_transcription(tmp_path):
             tonic="A",
         )
     except ValueError as exc:
-        assert "no pitched notes" in str(exc)
+        assert "no notes to write" in str(exc)
     else:
         raise AssertionError("Expected empty transcription to be rejected.")
+
+
+
+def test_scale_export_keeps_percussion_on_general_midi_channel_10(tmp_path):
+    pitched_note = SimpleNamespace(pitch=64, start=0.1, end=0.3, velocity=90)
+    drum_note = SimpleNamespace(pitch=36, start=0.2, end=0.28, velocity=100)
+    pitched = SimpleNamespace(program=0, is_drum=False, name="Lead", notes=[pitched_note])
+    drums = SimpleNamespace(program=0, is_drum=True, name="Drums", notes=[drum_note])
+    midi_data = SimpleNamespace(instruments=[pitched, drums])
+
+    output = write_midi_with_scale(
+        midi_data,
+        tmp_path / "with-drums.mid",
+        scale_name="rast",
+        tonic="C",
+    )
+    converted = mido.MidiFile(output)
+    drum_messages = [
+        message
+        for track in converted.tracks
+        for message in track
+        if not message.is_meta and message.channel == 9
+    ]
+
+    assert any(message.type == "note_on" and message.note == 36 for message in drum_messages)
