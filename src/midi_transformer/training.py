@@ -223,28 +223,31 @@ def _make_targets(
     if annotation.get("percussion_annotations_complete") is True:
         if PERCUSSION_SILENCE in vocab["percussion"]:
             targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
-    for event in percussion_events:
-        if annotation.get("percussion_annotations_complete") is not True:
-            break
-        label = str(event.get("type") or event.get("stroke") or "").strip().lower()
-        if not label or label not in vocab["percussion"]:
-            continue
-        event_start = event.get("time", event.get("start"))
-        if event_start is None:
-            raise ValueError("Each percussion event needs a time or start field.")
-        start_time = float(event_start)
-        end_value = event.get("end")
-        if end_value is None:
-            duration = float(event.get("duration", 1.0 / frame_rate))
-            end_time = start_time + max(duration, 1.0 / frame_rate)
-        else:
-            end_time = float(end_value)
-        if not np.isfinite(start_time) or not np.isfinite(end_time) or end_time <= start_time:
-            raise ValueError("Percussion event times must be finite and end after start.")
-        start = max(0, int(start_time * frame_rate))
-        end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
-        if start < frames and end > start:
-            targets["percussion"][start:end] = vocab["percussion"][label]
+        for event in percussion_events:
+            label = str(event.get("type") or event.get("stroke") or "").strip().lower()
+            if not label or label not in vocab["percussion"]:
+                continue
+            event_start = event.get("time", event.get("start"))
+            if event_start is None:
+                raise ValueError("Each percussion event needs a time or start field.")
+            start_time = float(event_start)
+            end_value = event.get("end")
+            if end_value is None:
+                duration = float(event.get("duration", 1.0 / frame_rate))
+                end_time = start_time + max(duration, 1.0 / frame_rate)
+            else:
+                end_time = float(end_value)
+            if (
+                not np.isfinite(start_time)
+                or not np.isfinite(end_time)
+                or start_time < 0
+                or end_time <= start_time
+            ):
+                raise ValueError("Percussion event times must be finite, non-negative and end after start.")
+            start = max(0, int(start_time * frame_rate))
+            end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
+            if start < frames and end > start:
+                targets["percussion"][start:end] = vocab["percussion"][label]
 
     # Beat/downbeat negatives are valid only when the annotator explicitly
     # confirms the timing annotation covers the entire recording.
@@ -590,7 +593,9 @@ def train_model(
                         encoded, minlength=class_count * class_count
                     ).reshape(class_count, class_count)
                 if not losses:
-                    raise ValueError("No supervised labels found in this batch.")
+                    # A corpus can contain unannotated recordings alongside
+                    # fully reviewed examples. Never invent labels for them.
+                    continue
                 loss = torch.stack(losses).sum()
                 if training:
                     optimizer.zero_grad(set_to_none=True)
@@ -613,7 +618,11 @@ def train_model(
         scores["downbeat_timing"] = _classification_metrics(
             timing_confusion["downbeat"], {"no_downbeat": 0, "downbeat": 1}
         ) if downbeat_supervised else None
-        return total_loss / max(1, batches), scores
+        if batches == 0:
+            raise ValueError(
+                "This split contains no usable supervised annotations for the configured tasks."
+            )
+        return total_loss / batches, scores
 
     history = []
     best_validation_loss = float("inf")
