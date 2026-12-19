@@ -306,7 +306,7 @@ def build_parser() -> argparse.ArgumentParser:
     features.add_argument("--annotation-output", help="Optional output annotation JSON template.")
     features.set_defaults(handler=_run_features)
 
-    train = subparsers.add_parser("train", help="Train the temporal Arabic maqam/jins/ornament/iqa' model.")
+    train = subparsers.add_parser("train", help="Train the temporal Arabic maqam/jins/modulation/ornament/percussion/rhythm model.")
     train.add_argument("--manifest", required=True, help="CSV manifest with feature_path and annotation_path.")
     train.add_argument("--output", default="models/arabic-sequence.pt")
     train.add_argument("--epochs", type=int, default=30)
