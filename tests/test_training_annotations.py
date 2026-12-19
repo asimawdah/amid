@@ -47,7 +47,7 @@ def test_timestamped_segments_label_maqam_jins_and_ornaments():
     assert targets["percussion"][10] != vocab["percussion"]["dum"]
     assert beat[5] == 1.0 and beat[10] == 1.0
     assert downbeat[5] == 1.0 and downbeat[10] == 1.0
-    assert np.isnan(beat[15]) is False
+    assert not np.isnan(beat[15])
 
 
 def test_manifest_validator_checks_feature_paths_shapes_and_labels(tmp_path):
