@@ -61,6 +61,7 @@ def transcribe_audio(
     drum_style: str = "western",
     demucs_model: str = "htdemucs",
     separation_device: str | None = None,
+    drum_engine: str = "auto",
 ) -> Path:
     """Transcribe a song into MIDI with optional stem separation and drum mapping.
 
@@ -126,19 +127,23 @@ def transcribe_audio(
                     )
 
             if include_drums and "drums" in stems:
-                from midi_transformer.drums import hits_to_pretty_midi, transcribe_drum_audio
-                hits = transcribe_drum_audio(stems["drums"], style=drum_style)
-                if hits:
-                    combined.instruments.append(hits_to_pretty_midi(hits))
+                from midi_transformer.drums import transcribe_drum_track
+                drum_instrument = transcribe_drum_track(
+                    stems["drums"], style=drum_style, engine=drum_engine, full_song=False
+                )
+                if drum_instrument:
+                    combined.instruments.append(drum_instrument)
 
             midi_data = combined
     else:
         midi_data = _basic_pitch_predict(source, **options)
         if include_drums:
-            from midi_transformer.drums import hits_to_pretty_midi, transcribe_drum_audio
-            hits = transcribe_drum_audio(source, style=drum_style)
-            if hits:
-                midi_data.instruments.append(hits_to_pretty_midi(hits))
+            from midi_transformer.drums import transcribe_drum_track
+            drum_instrument = transcribe_drum_track(
+                source, style=drum_style, engine=drum_engine, full_song=True
+            )
+            if drum_instrument:
+                midi_data.instruments.append(drum_instrument)
 
     if not any(instrument.notes for instrument in midi_data.instruments):
         raise ValueError(
