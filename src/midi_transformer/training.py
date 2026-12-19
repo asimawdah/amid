@@ -328,7 +328,7 @@ def train_model(
             for task, (correct, total) in counts.items()
         }
         scores["pitch_cents_mae"] = (
-            round(pitch_abs_error / pitch_value_count, 2)
+            round(100.0 * pitch_abs_error / pitch_value_count, 2)
             if pitch_value_count else None
         )
         return total_loss / max(1, batches), scores
