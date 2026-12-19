@@ -12,6 +12,8 @@ from midi_transformer.midi_writer import write_midi_with_scale
 STEM_PROGRAMS = {
     "vocals": 53,  # Voice Oohs
     "bass": 32,    # Acoustic Bass
+    "guitar": 24,  # Nylon Guitar
+    "piano": 0,    # Acoustic Grand Piano
     "other": 0,    # Neutral editable placeholder
 }
 
@@ -117,7 +119,7 @@ def transcribe_audio(
                 device=separation_device,
             )
             combined = pretty_midi.PrettyMIDI()
-            for stem_name in ("vocals", "bass", "other"):
+            for stem_name in ("vocals", "bass", "guitar", "piano", "other"):
                 stem_path = stems.get(stem_name)
                 if stem_path:
                     _append_stem(
