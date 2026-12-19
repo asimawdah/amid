@@ -47,8 +47,8 @@ def test_manifest_validator_checks_feature_paths_shapes_and_labels(tmp_path):
         encoding="utf-8",
     )
     (tmp_path / "manifest.csv").write_text(
-        "recording_id,group_id,feature_path,annotation_path\n"
-        "song-a,session-a,song.npy,song.json\n",
+        "recording_id,group_id,feature_path,annotation_path,source_url,source_doi,license,rights_status,rights_evidence,commercial_use,attribution\n"
+        "song-a,session-a,song.npy,song.json,https://example.org/song,10.0000/example,CC BY 4.0,verified_open_license,https://example.org/license,allowed,Public-domain field recording\n",
         encoding="utf-8",
     )
 
