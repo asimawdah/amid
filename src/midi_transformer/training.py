@@ -11,8 +11,9 @@ from typing import Any
 import numpy as np
 
 
-TASKS = ("maqam", "jins", "ornament", "modulation")
+TASKS = ("maqam", "jins", "ornament", "modulation", "percussion")
 IGNORE_INDEX = -100
+PERCUSSION_SILENCE = "__no_percussion__"
 
 
 def _read_manifest(path: str | Path) -> tuple[Path, list[dict[str, str]]]:
@@ -70,6 +71,15 @@ def _collect_labels(annotation: dict[str, Any]) -> dict[str, set[str]]:
     for event in annotation.get("ornaments", []):
         if event.get("type"):
             labels["ornament"].add(str(event["type"]))
+
+    percussion_events = annotation.get("percussion_events", [])
+    for event in percussion_events:
+        label = event.get("type") or event.get("stroke")
+        if label:
+            labels["percussion"].add(str(label).strip().lower())
+    if annotation.get("percussion_annotations_complete") is True:
+        labels["percussion"].add(PERCUSSION_SILENCE)
+
     modulation_events = list(annotation.get("modulations", []))
     for segment in annotation.get("segments", []):
         modulation_events.extend(segment.get("modulations", []))
@@ -207,6 +217,68 @@ def _make_targets(
         if start < frames and end > start:
             targets["modulation"][start:end] = vocab["modulation"][label]
 
+    # Percussion labels are time-local stroke classes. Only claim silence in
+    # frames when a specialist marked the percussion annotation as complete.
+    percussion_events = annotation.get("percussion_events", [])
+    if annotation.get("percussion_annotations_complete") is True:
+        if PERCUSSION_SILENCE not in vocab["percussion"]:
+            raise ValueError(
+                "Complete percussion annotations require the silence class in training vocabulary."
+            )
+        targets["percussion"][:] = vocab["percussion"][PERCUSSION_SILENCE]
+    for event in percussion_events:
+        label = str(event.get("type") or event.get("stroke") or "").strip().lower()
+        if not label or label not in vocab["percussion"]:
+            continue
+        event_start = event.get("time", event.get("start"))
+        if event_start is None:
+            raise ValueError("Each percussion event needs a time or start field.")
+        start_time = float(event_start)
+        end_value = event.get("end")
+        if end_value is None:
+            duration = float(event.get("duration", 1.0 / frame_rate))
+            end_time = start_time + max(duration, 1.0 / frame_rate)
+        else:
+            end_time = float(end_value)
+        if not np.isfinite(start_time) or not np.isfinite(end_time) or end_time <= start_time:
+            raise ValueError("Percussion event times must be finite and end after start.")
+        start = max(0, int(start_time * frame_rate))
+        end = min(frames, max(start + 1, int(np.ceil(end_time * frame_rate))))
+        if start < frames and end > start:
+            targets["percussion"][start:end] = vocab["percussion"][label]
+
+    # Beat/downbeat negatives are valid only when the annotator explicitly
+    # confirms the timing annotation covers the entire recording.
+    beat_target = np.full(frames, np.nan, dtype=np.float32)
+    downbeat_target = np.full(frames, np.nan, dtype=np.float32)
+    if annotation.get("rhythm_annotations_complete") is True:
+        if "beat_times" not in annotation or "downbeat_times" not in annotation:
+            raise ValueError(
+                "Complete rhythm annotations require both beat_times and downbeat_times arrays."
+            )
+
+        def mark_timestamps(key: str) -> np.ndarray:
+            values = [float(value) for value in annotation[key]]
+            if any(not np.isfinite(value) or value < 0 for value in values):
+                raise ValueError(f"{key} must contain finite non-negative timestamps.")
+            if any(values[index] >= values[index + 1] for index in range(len(values) - 1)):
+                raise ValueError(f"{key} must be strictly increasing and unique.")
+            target = np.zeros(frames, dtype=np.float32)
+            for timestamp in values:
+                center = int(round(timestamp * frame_rate))
+                if center >= frames:
+                    raise ValueError(f"{key} timestamp {timestamp} exceeds recording duration.")
+                # Small tolerance accommodates annotator/audio-frame alignment.
+                target[max(0, center - 1):min(frames, center + 2)] = 1.0
+            return target
+
+        beat_target = mark_timestamps("beat_times")
+        downbeat_target = mark_timestamps("downbeat_times")
+        beat_centers = np.asarray(annotation["beat_times"], dtype=np.float64)
+        for downbeat in annotation["downbeat_times"]:
+            if not len(beat_centers) or np.min(np.abs(beat_centers - float(downbeat))) > 0.08:
+                raise ValueError("Every downbeat must correspond to a beat within 80 ms.")
+
     iqa_label = annotation.get("iqa")
     iqa_target = vocab["iqa"].get(str(iqa_label), IGNORE_INDEX) if iqa_label else IGNORE_INDEX
 
@@ -238,7 +310,7 @@ def _make_targets(
         pitch_cents[valid] = np.interp(
             frame_times[valid], point_times, point_values
         ).astype(np.float32)
-    return targets, int(iqa_target), pitch_cents
+    return targets, int(iqa_target), pitch_cents, beat_target, downbeat_target
 
 
 def _classification_metrics(
@@ -379,6 +451,11 @@ def train_model(
         for annotation, array in zip(annotations, features)
     ]
     pitch_cents_supervised = any(np.isfinite(item[2]).any() for item in prepared)
+    beat_supervised = any(np.isfinite(item[3]).any() for item in prepared)
+    downbeat_supervised = any(np.isfinite(item[4]).any() for item in prepared)
+    percussion_supervised = any(
+        np.any(item[0]["percussion"] != IGNORE_INDEX) for item in prepared
+    )
 
     from midi_transformer.arabic_model import ArabicSequenceModel
 
@@ -394,12 +471,14 @@ def train_model(
         jins_classes=len(vocab["jins"]),
         ornament_classes=len(vocab["ornament"]),
         modulation_classes=len(vocab["modulation"]),
+        percussion_classes=len(vocab["percussion"]),
         iqa_classes=len(vocab["iqa"]),
         hidden_channels=hidden_channels,
     ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
     loss_fn = nn.CrossEntropyLoss(ignore_index=IGNORE_INDEX)
     pitch_loss_fn = nn.SmoothL1Loss()
+    timing_loss_fn = nn.BCEWithLogitsLoss()
 
     def collate(indices):
         lengths = [len(features[i]) for i in indices]
@@ -411,19 +490,25 @@ def train_model(
         }
         rhythm = np.full(len(indices), IGNORE_INDEX, dtype=np.int64)
         pitch = np.full((len(indices), max_frames), np.nan, dtype=np.float32)
+        beat = np.full((len(indices), max_frames), np.nan, dtype=np.float32)
+        downbeat = np.full((len(indices), max_frames), np.nan, dtype=np.float32)
         for batch_index, source_index in enumerate(indices):
             length = lengths[batch_index]
             x[batch_index, :length] = features[source_index]
-            targets, iqa, pitch_target = prepared[source_index]
+            targets, iqa, pitch_target, beat_target, downbeat_target = prepared[source_index]
             for task in TASKS:
                 y[task][batch_index, :length] = targets[task]
             rhythm[batch_index] = iqa
             pitch[batch_index, :length] = pitch_target
+            beat[batch_index, :length] = beat_target
+            downbeat[batch_index, :length] = downbeat_target
         return (
             torch.from_numpy(x).to(device),
             {task: torch.from_numpy(value).to(device) for task, value in y.items()},
             torch.from_numpy(rhythm).to(device),
             torch.from_numpy(pitch).to(device),
+            torch.from_numpy(beat).to(device),
+            torch.from_numpy(downbeat).to(device),
             torch.tensor(lengths, device=device),
         )
 
@@ -437,10 +522,14 @@ def train_model(
             task: np.zeros((max(1, len(vocab[task])), max(1, len(vocab[task]))), dtype=np.int64)
             for task in (*TASKS, "iqa")
         }
+        timing_confusion = {
+            task: np.zeros((2, 2), dtype=np.int64)
+            for task in ("beat", "downbeat")
+        }
         pitch_abs_error, pitch_value_count = 0.0, 0
         for start in range(0, len(shuffled), batch_size):
             batch_ids = shuffled[start:start + batch_size]
-            x, targets, rhythm, pitch_target, lengths = collate(batch_ids)
+            x, targets, rhythm, pitch_target, beat_target, downbeat_target, lengths = collate(batch_ids)
             with torch.set_grad_enabled(training):
                 predictions = model(x, lengths=lengths)
                 losses = []
@@ -468,6 +557,25 @@ def train_model(
                         (pitch_prediction[valid_pitch] - pitch_target[valid_pitch]).abs().sum().item()
                     )
                     pitch_value_count += int(valid_pitch.sum().item())
+                for task, target in (("beat", beat_target), ("downbeat", downbeat_target)):
+                    valid_timing = torch.isfinite(target)
+                    if torch.any(valid_timing):
+                        logits = predictions[task]
+                        expected = target[valid_timing]
+                        positive = expected.sum().clamp_min(1.0)
+                        negative = (expected.numel() - expected.sum()).clamp_min(1.0)
+                        pos_weight = (negative / positive).clamp(min=1.0, max=30.0)
+                        losses.append(
+                            nn.functional.binary_cross_entropy_with_logits(
+                                logits[valid_timing], expected, pos_weight=pos_weight
+                            )
+                        )
+                        predicted = logits[valid_timing] >= 0.0
+                        truth = expected >= 0.5
+                        encoded = (truth.long() * 2 + predicted.long()).detach().cpu().numpy()
+                        timing_confusion[task] += np.bincount(
+                            encoded, minlength=4
+                        ).reshape(2, 2)
                 valid_iqa = rhythm != IGNORE_INDEX
                 if torch.any(valid_iqa):
                     losses.append(loss_fn(predictions["iqa"], rhythm))
@@ -497,6 +605,12 @@ def train_model(
             round(100.0 * pitch_abs_error / pitch_value_count, 2)
             if pitch_value_count else None
         )
+        scores["beat_timing"] = _classification_metrics(
+            timing_confusion["beat"], {"no_beat": 0, "beat": 1}
+        ) if beat_supervised else None
+        scores["downbeat_timing"] = _classification_metrics(
+            timing_confusion["downbeat"], {"no_downbeat": 0, "downbeat": 1}
+        ) if downbeat_supervised else None
         return total_loss / max(1, batches), scores
 
     history = []
@@ -523,13 +637,16 @@ def train_model(
     destination.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
-            "architecture": "amid-arabic-sequence-v4",
+            "architecture": "amid-arabic-sequence-v5",
             "feature_dim": feature_dim,
             "hidden_channels": hidden_channels,
             "labels": vocab,
             "unseen_validation_labels": unseen_validation_labels,
             "provenance": report["provenance"],
             "pitch_cents_supervised": pitch_cents_supervised,
+            "beat_supervised": beat_supervised,
+            "downbeat_supervised": downbeat_supervised,
+            "percussion_supervised": percussion_supervised,
             "state_dict": best_weights,
             "best_validation_loss": best_validation_loss,
             "history": history,
