@@ -1,3 +1,4 @@
+import pytest
 import json
 
 import numpy as np
@@ -55,3 +56,20 @@ def test_manifest_validator_checks_feature_paths_shapes_and_labels(tmp_path):
     assert report["recordings"] == 1
     assert report["feature_dim"] == 183
     assert report["labels"]["maqam"] == ["Bayati"]
+
+
+
+def test_pitch_contour_rejects_duplicate_or_non_finite_timestamps():
+    from midi_transformer.training import _make_targets
+
+    annotation = {
+        "pitch_contour": [
+            {"time": 0.0, "midi_cents": 6000},
+            {"time": 0.0, "midi_cents": 6050},
+        ]
+    }
+    vocabulary = {
+        "maqam": {}, "jins": {}, "ornament": {}, "modulation": {}, "iqa": {}
+    }
+    with pytest.raises(ValueError, match="strictly increasing"):
+        _make_targets(annotation, 10, 10.0, vocabulary)
