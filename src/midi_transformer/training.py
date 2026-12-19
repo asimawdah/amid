@@ -127,7 +127,29 @@ def _make_targets(
 
     iqa_label = annotation.get("iqa")
     iqa_target = vocab["iqa"].get(str(iqa_label), IGNORE_INDEX) if iqa_label else IGNORE_INDEX
-    return targets, int(iqa_target)
+
+    # A monophonic lead line can be annotated as absolute MIDI cents
+    # (MIDI note number * 100 + fractional cents). Interpolate only inside
+    # the explicitly annotated contour; never invent labels outside it.
+    pitch_cents = np.full(frames, np.nan, dtype=np.float32)
+    contour = annotation.get("pitch_contour", [])
+    points = sorted(
+        (
+            float(point["time"]),
+            float(point["midi_cents"]),
+        )
+        for point in contour
+        if "time" in point and "midi_cents" in point
+    )
+    if len(points) >= 2:
+        point_times = np.asarray([point[0] for point in points], dtype=np.float64)
+        point_values = np.asarray([point[1] for point in points], dtype=np.float32)
+        frame_times = np.arange(frames, dtype=np.float64) / frame_rate
+        valid = (frame_times >= point_times[0]) & (frame_times <= point_times[-1])
+        pitch_cents[valid] = np.interp(
+            frame_times[valid], point_times, point_values
+        ).astype(np.float32)
+    return targets, int(iqa_target), pitch_cents
 
 
 def train_model(
@@ -205,6 +227,7 @@ def train_model(
         _make_targets(annotation, len(array), frame_rate, vocab)
         for annotation, array in zip(annotations, features)
     ]
+    pitch_cents_supervised = any(np.isfinite(item[2]).any() for item in prepared)
 
     from midi_transformer.arabic_model import ArabicSequenceModel
 
@@ -219,6 +242,7 @@ def train_model(
     ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
     loss_fn = nn.CrossEntropyLoss(ignore_index=IGNORE_INDEX)
+    pitch_loss_fn = nn.SmoothL1Loss()
 
     def collate(indices):
         lengths = [len(features[i]) for i in indices]
@@ -229,17 +253,20 @@ def train_model(
             for task in TASKS
         }
         rhythm = np.full(len(indices), IGNORE_INDEX, dtype=np.int64)
+        pitch = np.full((len(indices), max_frames), np.nan, dtype=np.float32)
         for batch_index, source_index in enumerate(indices):
             length = lengths[batch_index]
             x[batch_index, :length] = features[source_index]
-            targets, iqa = prepared[source_index]
+            targets, iqa, pitch_target = prepared[source_index]
             for task in TASKS:
                 y[task][batch_index, :length] = targets[task]
             rhythm[batch_index] = iqa
+            pitch[batch_index, :length] = pitch_target
         return (
             torch.from_numpy(x).to(device),
             {task: torch.from_numpy(value).to(device) for task, value in y.items()},
             torch.from_numpy(rhythm).to(device),
+            torch.from_numpy(pitch).to(device),
             torch.tensor(lengths, device=device),
         )
 
@@ -250,9 +277,10 @@ def train_model(
             random.Random(seed + len(history)).shuffle(shuffled)
         total_loss, batches = 0.0, 0
         counts = {task: [0, 0] for task in (*TASKS, "iqa")}
+        pitch_abs_error, pitch_value_count = 0.0, 0
         for start in range(0, len(shuffled), batch_size):
             batch_ids = shuffled[start:start + batch_size]
-            x, targets, rhythm, lengths = collate(batch_ids)
+            x, targets, rhythm, pitch_target, lengths = collate(batch_ids)
             with torch.set_grad_enabled(training):
                 predictions = model(x, lengths=lengths)
                 losses = []
@@ -265,6 +293,16 @@ def train_model(
                         guess = predictions[task].argmax(dim=-1)
                         counts[task][0] += int(((guess == expected) & valid).sum().item())
                         counts[task][1] += int(valid.sum().item())
+                valid_pitch = torch.isfinite(pitch_target)
+                if torch.any(valid_pitch):
+                    pitch_prediction = predictions["pitch_cents"]
+                    losses.append(pitch_loss_fn(
+                        pitch_prediction[valid_pitch], pitch_target[valid_pitch]
+                    ))
+                    pitch_abs_error += float(
+                        (pitch_prediction[valid_pitch] - pitch_target[valid_pitch]).abs().sum().item()
+                    )
+                    pitch_value_count += int(valid_pitch.sum().item())
                 valid_iqa = rhythm != IGNORE_INDEX
                 if torch.any(valid_iqa):
                     losses.append(loss_fn(predictions["iqa"], rhythm))
@@ -285,6 +323,10 @@ def train_model(
             task: (round(correct / total, 4) if total else None)
             for task, (correct, total) in counts.items()
         }
+        scores["pitch_cents_mae"] = (
+            round(pitch_abs_error / pitch_value_count, 2)
+            if pitch_value_count else None
+        )
         return total_loss / max(1, batches), scores
 
     history = []
@@ -315,6 +357,7 @@ def train_model(
             "feature_dim": feature_dim,
             "hidden_channels": hidden_channels,
             "labels": vocab,
+            "pitch_cents_supervised": pitch_cents_supervised,
             "state_dict": best_weights,
             "best_validation_loss": best_validation_loss,
             "history": history,
