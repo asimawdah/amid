@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -32,6 +31,8 @@ def separate_audio(
         raise FileNotFoundError(f"Input audio file does not exist: {source}")
     if not model or any(part in model for part in ("/", "\\", "..")):
         raise ValueError("Invalid Demucs model name.")
+    if jobs is not None and jobs < 1:
+        raise ValueError("jobs must be greater than zero.")
 
     try:
         import demucs  # noqa: F401
@@ -49,7 +50,7 @@ def separate_audio(
         str(source),
     ]
     if device:
-        command.extend(["--device", device])
+        command.extend(["-d", device])
     if jobs:
         command.extend(["-j", str(jobs)])
 
