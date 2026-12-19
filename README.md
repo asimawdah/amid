@@ -88,6 +88,7 @@ transcribe_audio(
 - Basic Pitch is designed for pitched-note transcription. Dedicated drum/percussion recognition and rhythm-pattern reconstruction are still future work.
 - Automatic maqam and tonic recognition is not included yet. Select a profile and tonic explicitly for now.
 - The scale profiles are simplified. Advanced maqam-aware transcription will need melodic-context analysis, jins transitions, tuning estimation, and test recordings from multiple musical traditions.
+- Scale-constrained export currently replaces the model's original expressive pitch-bend curves with fixed tuning offsets per note group; preserving bends and ornaments is a planned improvement.
 - The quarter-tone exporter uses independent MIDI channels for different pitch-wheel offsets. Standard MIDI 1.0 has a finite number of channels, so extremely complex tuning combinations may exceed that limit.
 
 ## Development
