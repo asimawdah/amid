@@ -41,6 +41,7 @@ def _build_convert_parser(subparsers):
         help="Transcribe percussion into a separate MIDI drum track (best with --separate).",
     )
     parser.add_argument("--drum-style", choices=["western", "arabic"], default="western")
+    parser.add_argument("--drum-engine", choices=["auto", "drumscript", "heuristic"], default="auto")
     parser.add_argument("--demucs-model", default="htdemucs")
     parser.add_argument("--device", help="Demucs device, for example cpu or cuda.")
     parser.add_argument("--force", action="store_true", help="Overwrite the output file.")
@@ -64,6 +65,7 @@ def _run_convert(args) -> int:
             drum_style=args.drum_style,
             demucs_model=args.demucs_model,
             separation_device=args.device,
+            drum_engine=args.drum_engine,
         )
     except (FileNotFoundError, FileExistsError, ValueError, RuntimeError) as exc:
         print(f"amid: error: {exc}", file=sys.stderr)
