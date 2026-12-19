@@ -35,6 +35,7 @@ def _build_convert_parser(subparsers):
     parser.add_argument("--device", help="Demucs device, for example cpu or cuda.")
     parser.add_argument("--no-auto-analysis", action="store_true", help="Skip the default JSON rhythm/MIDI analysis report.")
     parser.add_argument("--analysis-report", help="Custom path for the JSON analysis report.")
+    parser.add_argument("--arabic-model", help="Optional trained AMID Arabic model checkpoint (.pt).")
     parser.add_argument("--force", action="store_true", help="Overwrite the output file.")
     parser.set_defaults(handler=_run_convert)
     return parser
@@ -59,6 +60,7 @@ def _run_convert(args) -> int:
             drum_engine=args.drum_engine,
             auto_analysis=not args.no_auto_analysis,
             analysis_report_path=args.analysis_report,
+            arabic_model_path=args.arabic_model,
         )
     except (FileNotFoundError, FileExistsError, ValueError, RuntimeError, OSError) as exc:
         print(f"amid: error: {exc}", file=sys.stderr)
@@ -91,6 +93,9 @@ def _run_analyze_audio(args) -> int:
     try:
         from midi_transformer.audio_analysis import analyze_audio_file, write_analysis_report
         report = analyze_audio_file(args.input)
+        if args.model:
+            from midi_transformer.model_inference import analyze_with_trained_model
+            report["arabic_model"] = analyze_with_trained_model(args.input, args.model)
         if args.output:
             write_analysis_report(report, args.output)
         print(f"Tempo: {report['tempo_bpm']} BPM")
@@ -228,6 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
     audio_analysis = subparsers.add_parser("analyze-audio", help="Estimate tempo, beat grid and iqa' from audio.")
     audio_analysis.add_argument("input", help="Input audio file.")
     audio_analysis.add_argument("--output", help="Optional JSON report path.")
+    audio_analysis.add_argument("--model", help="Optional trained AMID Arabic model checkpoint (.pt).")
     audio_analysis.set_defaults(handler=_run_analyze_audio)
 
     features = subparsers.add_parser("features", help="Extract microtonal CQT features and annotation template.")
