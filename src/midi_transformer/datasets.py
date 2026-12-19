@@ -68,8 +68,8 @@ DATASETS = (
         category="musicological-reference-data",
         contents="Structured tuning systems, maqamat, ajnas, suyur and modulation references with bibliographic sources.",
         labels="Theory and reference metadata; not timestamped performance audio annotations.",
-        license="The API OpenAPI specification declares CC BY-NC-SA 4.0.",
-        commercial_use="Non-commercial and ShareAlike obligations apply; obtain permission before commercial reuse.",
+        license="The API documentation does not state a blanket reuse license; verify current archive terms.",
+        commercial_use="Do not assume commercial reuse is allowed; obtain permission or confirm the published data terms."
         url="https://diarmaqar.net/en",
         citation="Allami and El Khansa, Digital Arabic Maqam Archive (2024–2026).",
         limitations="An authoritative reference layer for vocabulary and priors, not an audio training corpus.",
@@ -117,6 +117,17 @@ DATASETS = (
         url="https://github.com/MTG/otmm_makam_recognition_dataset",
         citation="Open Turkish Makam Recognition / MORTY research dataset.",
         limitations="Different modal tradition and notation; do not merge its labels into the Arabic maqam label space without expert mapping.",
+    ),
+    DatasetResource(
+        name="Arab Music Improvisation Corpus for Research (AMICOR)",
+        category="symbolic-music-sequences",
+        contents="About 7,000 parallel symbolic musical sentences across eight maqam-based sub-datasets, with processed text and MATLAB representations; some example audio/video files are included separately.",
+        labels="Maqam-specific scale-degree sequences and durations; the MATLAB representation preserves unquantized durations and wider register.",
+        license="No LICENSE file was found in the public repository README/contents; request permission from the authors before reuse.",
+        commercial_use="Do not redistribute or use commercially until the authors grant a suitable license.",
+        url="https://github.com/FadiGhawanmeh/AMICOR",
+        citation="Al-Ghawanmeh, Jensenius and Smaïli, Arab Music Improvisation Corpus for Research (AMICOR), manuscript submitted 2023.",
+        limitations="Primarily symbolic parallel sequences, not a full raw-audio corpus and not timestamped polyphonic note annotations; it may support separate symbolic-sequence research after licensing is clarified.",
     ),
     DatasetResource(
         name="Maqam World Iqa' and Jins indexes",
