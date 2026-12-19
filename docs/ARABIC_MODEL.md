@@ -23,7 +23,7 @@ python -m pip install -e ".[analysis,arabic-ml,dev]"
 amid features audio/song.wav --output data/features/song.npy
 amid datasets
 amid validate-corpus --manifest data/manifest.csv
-amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40
+amid train --manifest data/manifest.csv --output models/arabic-sequence.pt --epochs 40 --validation-fraction 0.2 --test-fraction 0.15
 # Require every source to allow commercial model training:
 amid train --manifest data/manifest.csv --output models/arabic-commercial.pt --commercial-use
 ~~~
@@ -74,7 +74,7 @@ Example annotation:
 }
 ~~~
 
-The CSV manifest requires recording_id, group_id, feature_path, annotation_path, source_url or source_doi, license, rights_status, rights_evidence, commercial_use and attribution. The accepted rights_status values are `verified_open_license`, `permission_granted`, `public_domain` and `research_only`; commercial_use must be `allowed` or `not_allowed`. Add source citations and evidence locations for every row. AMID splits by group, not randomly by excerpt, to reduce train/validation leakage. The label vocabulary is built from training groups only. Validation-only labels are recorded in checkpoint metadata and ignored for score calculations rather than leaking into untrained output classes. The validator does not independently verify the authenticity or legal sufficiency of a license or permission document.
+The CSV manifest requires recording_id, group_id, feature_path, annotation_path, source_url or source_doi, license, rights_status, rights_evidence, commercial_use and attribution. The accepted rights_status values are `verified_open_license`, `permission_granted`, `public_domain` and `research_only`; commercial_use must be `allowed` or `not_allowed`. Add source citations and evidence locations for every row. AMID creates three mutually exclusive group-level partitions: training (default 65%), validation (20%) and final test (15%). Validation selects the best checkpoint; the test groups are not used for gradient updates, vocabulary construction or checkpoint selection. The label vocabulary is built from training groups only. Validation/test-only labels are recorded in checkpoint metadata and ignored for score calculations rather than leaking into untrained output classes. The final test loss and metrics are stored in the checkpoint after restoring the best validation weights. The validator does not independently verify the authenticity or legal sufficiency of a license or permission document.
 
 ## Evaluation before a production claim
 
@@ -83,7 +83,7 @@ Do not describe an untrained architecture or a training loss as a professional A
 - beat/downbeat precision, recall and F1 at the declared frame tolerance;
 - modulation-boundary F1 at a declared timestamp tolerance;
 - onset/offset error and pitch deviation in cents for transcription; report lead-contour MAE separately;
-- performer/session-disjoint and tradition-disjoint held-out test results;
+- performer/session-disjoint and tradition-disjoint held-out test results; AMID now retains a group-disjoint final test split, but a second tradition-disjoint corpus evaluation remains a separate release gate;
 - performance by voice/instrument, region, recording quality and polyphony;
 - confidence calibration, abstention for unknown labels and inter-annotator agreement.
 
