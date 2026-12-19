@@ -353,7 +353,7 @@ def train_model(
     destination.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
-            "architecture": "amid-arabic-sequence-v1",
+            "architecture": "amid-arabic-sequence-v2",
             "feature_dim": feature_dim,
             "hidden_channels": hidden_channels,
             "labels": vocab,
