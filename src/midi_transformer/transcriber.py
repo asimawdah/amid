@@ -52,7 +52,7 @@ def transcribe_audio(
     input_path: str | Path,
     output_path: str | Path,
     *,
-    scale_name: str | None = None,
+    scale_name: str | None = "auto",
     tonic: str = "C",
     minimum_note_length_ms: float = 80.0,
     onset_threshold: float = 0.5,
@@ -64,12 +64,15 @@ def transcribe_audio(
     demucs_model: str = "htdemucs",
     separation_device: str | None = None,
     drum_engine: str = "auto",
+    auto_analysis: bool = True,
+    analysis_report_path: str | Path | None = None,
+    arabic_model_path: str | Path | None = None,
 ) -> Path:
-    """Transcribe a song into MIDI with optional stem separation and drum mapping.
+    """Transcribe audio and, by default, write an automatic analysis sidecar.
 
-    The automatic maqam mode ranks likely templates but keeps the original MIDI
-    pitch bends and ornaments. An explicitly selected maqam constrains notes to
-    that template, which is a destructive editing operation.
+    Automatic maqam analysis preserves notes and pitch bends. Explicit scale
+    selection is destructive. Rhythm/iqa' output is a ranked DSP estimate,
+    not a trained classifier.
     """
     source = Path(input_path).expanduser()
     destination = Path(output_path).expanduser()
@@ -153,26 +156,87 @@ def transcribe_audio(
             "or adjust onset/frame thresholds."
         )
 
+    maqam_result = None
     if scale_name == "auto":
-        from midi_transformer.maqam_analysis import detect_midi_maqam
-        candidate = detect_midi_maqam(midi_data)
-        print(
-            f"AMID maqam estimate: {candidate.name} on {candidate.tonic} "
-            f"(template fit {candidate.score:.0%}; heuristic, not certainty)."
-        )
-        # Preserve pitch bend and expressive ornaments: auto-detection does not retune.
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        midi_data.write(str(destination))
-        return destination
+        try:
+            from midi_transformer.maqam_analysis import detect_midi_maqam
+            candidate = detect_midi_maqam(midi_data)
+            maqam_result = candidate.to_dict()
+            print(
+                f"AMID maqam estimate: {candidate.name} on {candidate.tonic} "
+                f"(template fit {candidate.score:.0%}; heuristic ranking)."
+            )
+        except (ImportError, ValueError) as exc:
+            print(f"amid: warning: automatic maqam analysis unavailable: {exc}")
 
-    if scale_name:
-        return write_midi_with_scale(
+    if scale_name and scale_name != "auto":
+        write_midi_with_scale(
             midi_data,
             destination,
             scale_name=scale_name,
             tonic=tonic,
         )
+    else:
+        # Keep Basic Pitch notes and expressive pitch-bend curves unchanged.
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        midi_data.write(str(destination))
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    midi_data.write(str(destination))
+    if auto_analysis:
+        report: dict[str, Any] = {
+            "schema_version": 1,
+            "midi_file": destination.name,
+            "maqam": maqam_result,
+            "tracks": [
+                {
+                    "name": str(getattr(instrument, "name", "") or "Untitled"),
+                    "program": int(getattr(instrument, "program", 0)),
+                    "is_drum": bool(getattr(instrument, "is_drum", False)),
+                    "notes": len(getattr(instrument, "notes", [])),
+                    "pitch_bend_events": len(getattr(instrument, "pitch_bends", [])),
+                }
+                for instrument in midi_data.instruments
+            ],
+            "total_notes": sum(len(instrument.notes) for instrument in midi_data.instruments),
+            "total_pitch_bend_events": sum(
+                len(getattr(instrument, "pitch_bends", []))
+                for instrument in midi_data.instruments
+            ),
+        }
+        try:
+            from midi_transformer.audio_analysis import analyze_audio_file
+            rhythm = analyze_audio_file(source)
+            report["rhythm"] = rhythm
+            if rhythm.get("tempo_bpm") is not None:
+                print(f"AMID tempo estimate: {rhythm['tempo_bpm']:.1f} BPM.")
+            if rhythm.get("iqa_candidates"):
+                best = rhythm["iqa_candidates"][0]
+                print(
+                    f"AMID iqa' candidate: {best['name']} "
+                    f"(similarity {best['score']:.0%}; heuristic ranking)."
+                )
+        except Exception as exc:
+            report["rhythm_analysis_error"] = str(exc)
+            print(
+                "amid: warning: tempo/iqa' analysis could not run; "
+                "install midi-transformer[analysis] to enable it.",
+                file=__import__("sys").stderr,
+            )
+
+        if arabic_model_path:
+            try:
+                from midi_transformer.model_inference import analyze_with_trained_model
+                report["arabic_model"] = analyze_with_trained_model(source, arabic_model_path)
+            except Exception as exc:
+                report["arabic_model_error"] = str(exc)
+                print(f"amid: warning: trained Arabic model inference failed: {exc}", file=__import__("sys").stderr)
+
+        from midi_transformer.audio_analysis import write_analysis_report
+        report_path = (
+            Path(analysis_report_path).expanduser()
+            if analysis_report_path
+            else destination.with_suffix(".analysis.json")
+        )
+        write_analysis_report(report, report_path)
+        print(f"Analysis report: {report_path}")
+
     return destination
